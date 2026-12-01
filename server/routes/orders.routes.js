@@ -63,6 +63,12 @@ function buildOrdersWhere(req, userId) {
     const b = busquedaPedido(q, i);
     conditions.push(b.sql); params.push(...b.params); i += b.params.length;
   }
+  // Provincia de envío: "ES|Madrid" (país|provincia, ver ship_* en db.js)
+  if (req.query.prov) {
+    const [pais, ...resto] = String(req.query.prov).split("|");
+    conditions.push(`o.ship_country = $${i++} AND o.ship_province = $${i++}`);
+    params.push(pais || "", resto.join("|"));
+  }
   if (hasTracking) { conditions.push(`o.tracking_number IS NOT NULL AND o.tracking_number != ''`); }
   // Agencia (ctt|mrw): misma regla que Métricas, ver server/utils/carrier.js
   const carrierSql = carrierCond(req.query.carrier);
@@ -93,6 +99,30 @@ router.get("/ids", auth, async (req, res) => {
   } catch (e) {
     console.error("Orders ids error:", e);
     res.status(500).json({ error: "Error obteniendo pedidos" });
+  }
+});
+
+// GET /api/orders/provincias — provincias de envío de los pedidos de la cuenta
+// (con cuántos pedidos tiene cada una) para el filtro de Pedidos. Si se pasa
+// ?shop= solo las de esa tienda.
+router.get("/provincias", auth, async (req, res) => {
+  try {
+    const params = [req.user.id];
+    let extra = "";
+    if (req.query.shop) { params.push(req.query.shop); extra = ` AND COALESCE(o.shop_domain, s.shop_domain) = $2`; }
+    const rows = await db.all(
+      `SELECT o.ship_country AS pais, o.ship_province AS provincia, COUNT(*)::int AS n
+         FROM orders o LEFT JOIN shops s ON s.id = o.shop_id
+        WHERE (o.shop_id IN (SELECT id FROM shops WHERE user_id = $1) OR (SELECT shop_domain FROM shops WHERE id = o.shop_id) IN (SELECT shop_domain FROM shops WHERE user_id = $1 AND status <> 'deleted'))
+          AND COALESCE(o.ship_province, '') <> ''${extra}
+        GROUP BY 1, 2
+        ORDER BY 1, 2`,
+      params
+    );
+    res.json({ provincias: rows || [] });
+  } catch (e) {
+    console.error("Provincias error:", e);
+    res.status(500).json({ error: "Error obteniendo provincias" });
   }
 });
 

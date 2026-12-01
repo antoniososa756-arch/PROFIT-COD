@@ -504,18 +504,43 @@ await pool.query(`CREATE TRIGGER trg_orders_note BEFORE INSERT OR UPDATE ON orde
 // así +34 685 95 05 52 y 685950552 cuentan como el mismo. '' = sin dato.
 await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_email TEXT`);
 await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_phone TEXT`);
+// Provincia y país de envío (filtro por provincia en Pedidos). En España la
+// provincia sale del código postal (2 primeros dígitos): nombre único aunque
+// la tienda escriba "Alacant"/"Alicante" o el pedido venga sin provincia.
+await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS ship_province TEXT`);
+await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS ship_country TEXT`);
+await pool.query(`
+  CREATE OR REPLACE FUNCTION profit_prov_es(zip TEXT) RETURNS TEXT AS $fn$
+    SELECT CASE WHEN btrim(COALESCE(zip,'')) ~ '^[0-9]{5}$'
+                 AND left(btrim(zip), 2)::int BETWEEN 1 AND 52
+      THEN (ARRAY['Álava','Albacete','Alicante','Almería','Ávila','Badajoz','Baleares','Barcelona','Burgos','Cáceres',
+                  'Cádiz','Castellón','Ciudad Real','Córdoba','A Coruña','Cuenca','Girona','Granada','Guadalajara','Gipuzkoa',
+                  'Huelva','Huesca','Jaén','León','Lleida','La Rioja','Lugo','Madrid','Málaga','Murcia',
+                  'Navarra','Ourense','Asturias','Palencia','Las Palmas','Pontevedra','Salamanca','Santa Cruz de Tenerife','Cantabria','Segovia',
+                  'Sevilla','Soria','Tarragona','Teruel','Toledo','Valencia','Valladolid','Bizkaia','Zamora','Zaragoza',
+                  'Ceuta','Melilla'])[left(btrim(zip), 2)::int]
+      ELSE NULL END
+  $fn$ LANGUAGE sql IMMUTABLE
+`);
 await pool.query(`
   CREATE OR REPLACE FUNCTION orders_set_customer_keys() RETURNS trigger AS $fn$
-  DECLARE j JSON; tel TEXT;
+  DECLARE j JSON; tel TEXT; dir JSON; pais TEXT;
   BEGIN
-    IF TG_OP = 'INSERT' OR NEW.raw_json IS DISTINCT FROM OLD.raw_json OR NEW.customer_email IS NULL THEN
+    IF TG_OP = 'INSERT' OR NEW.raw_json IS DISTINCT FROM OLD.raw_json OR NEW.customer_email IS NULL OR NEW.ship_country IS NULL THEN
       BEGIN
         j := NULLIF(NEW.raw_json, '')::json;
         NEW.customer_email := lower(btrim(COALESCE(NULLIF(j->>'email',''), NULLIF(j->>'contact_email',''), j->'customer'->>'email', '')));
         tel := regexp_replace(COALESCE(NULLIF(j->'shipping_address'->>'phone',''), NULLIF(j->>'phone',''), NULLIF(j->'customer'->>'phone',''), NULLIF(j->'billing_address'->>'phone',''), ''), '[^0-9]', '', 'g');
         NEW.customer_phone := CASE WHEN length(tel) >= 9 THEN right(tel, 9) ELSE '' END;
+        dir := CASE WHEN json_typeof(j->'shipping_address') = 'object' THEN j->'shipping_address'
+                    WHEN json_typeof(j->'billing_address') = 'object' THEN j->'billing_address' END;
+        pais := upper(btrim(COALESCE(dir->>'country_code', '')));
+        NEW.ship_country := pais;
+        NEW.ship_province := CASE WHEN pais = 'ES' THEN COALESCE(profit_prov_es(dir->>'zip'), NULLIF(btrim(COALESCE(dir->>'province','')), ''), '')
+                                  ELSE btrim(COALESCE(dir->>'province', '')) END;
       EXCEPTION WHEN others THEN
-        NEW.customer_email := ''; NEW.customer_phone := '';
+        NEW.customer_email := COALESCE(NEW.customer_email, ''); NEW.customer_phone := COALESCE(NEW.customer_phone, '');
+        NEW.ship_country := ''; NEW.ship_province := '';
       END;
     END IF;
     RETURN NEW;
@@ -525,6 +550,7 @@ await pool.query(`DROP TRIGGER IF EXISTS trg_orders_customer_keys ON orders`);
 await pool.query(`CREATE TRIGGER trg_orders_customer_keys BEFORE INSERT OR UPDATE ON orders FOR EACH ROW EXECUTE FUNCTION orders_set_customer_keys()`);
 await pool.query(`CREATE INDEX IF NOT EXISTS idx_orders_customer_email ON orders (customer_email) WHERE customer_email <> ''`);
 await pool.query(`CREATE INDEX IF NOT EXISTS idx_orders_customer_phone ON orders (customer_phone) WHERE customer_phone <> ''`);
+await pool.query(`CREATE INDEX IF NOT EXISTS idx_orders_ship_province ON orders (ship_country, ship_province)`);
 // Texto de búsqueda del pedido (buscador de arriba y de Pedidos): número,
 // seguimiento, nombre, email, direcciones de envío/facturación y teléfonos
 // solo en dígitos (con y sin 34) -- en minúsculas y sin acentos, para que
@@ -591,7 +617,7 @@ setTimeout(async function rellenarTanda() {
   try {
     const r = await pool.query(`
       UPDATE orders SET customer_email = customer_email
-      WHERE id IN (SELECT id FROM orders WHERE customer_email IS NULL OR search_text IS NULL OR note IS NULL
+      WHERE id IN (SELECT id FROM orders WHERE customer_email IS NULL OR search_text IS NULL OR note IS NULL OR ship_country IS NULL
                    ORDER BY id DESC LIMIT 250)`);
     global.__rellenoBusqueda.total += r.rowCount;
     global.__rellenoBusqueda.error = null;

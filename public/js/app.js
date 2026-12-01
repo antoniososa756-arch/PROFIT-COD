@@ -5235,6 +5235,11 @@ if (id === "pedidos") {
                 style="padding:7px 10px;border:1px solid #374151;border-radius:8px;font-size:13px;background:var(--card);color:var(--text);font-family:inherit;">
                 <option value="">Todas las tiendas</option>
               </select>
+              <select id="filter-prov-inline"
+                onchange="applyFilters()"
+                style="display:none;padding:7px 10px;border:1px solid #374151;border-radius:8px;font-size:13px;background:var(--card);color:var(--text);font-family:inherit;max-width:220px;">
+                <option value="">Todas las provincias</option>
+              </select>
               <button onclick="clearFiltersInline()" style="padding:7px 14px;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.4);border-radius:8px;color:#dc2626;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">Limpiar</button>
             </div>
 
@@ -5323,6 +5328,7 @@ if (id === "pedidos") {
     fetchOrders();
     loadReclamosSet();
     checkMRWIntegration();
+    cargarFiltroProvincias();
 
     // Cargar tiendas en filtro inline
     fetch(`${API_BASE}/api/shopify/stores?all=true`, {
@@ -15664,6 +15670,8 @@ async function fetchOrdersFiltered() {
   if (ordersState.mrwRejected) params.set("mrwRejected", "1");
   if (ordersState.ids)         params.set("ids",         ordersState.ids);
   if (ordersState.carrier)     params.set("carrier",     ordersState.carrier);
+  if (ordersState.prov)        params.set("prov",        ordersState.prov);
+  { const pv = document.getElementById("filter-prov-inline"); if (pv && pv.value !== (ordersState.prov || "")) pv.value = ordersState.prov || ""; }
   // Franja "Agencia: X" -- se pinta según ordersState, así desaparece sola
   // cuando cualquier otro filtro reinicia el estado sin agencia.
   {
@@ -16134,6 +16142,7 @@ async function setupOrderNavContext(orderId) {
     if (ordersState.hasTracking) params.set("hasTracking", "1");
     if (ordersState.mrwRejected) params.set("mrwRejected", "1");
     if (ordersState.carrier)     params.set("carrier", ordersState.carrier);
+    if (ordersState.prov)        params.set("prov", ordersState.prov);
 
     const res = await fetch(`${API_BASE}/api/orders/ids?${params}`, {
       headers: { Authorization: "Bearer " + getActiveToken() }
@@ -17753,17 +17762,48 @@ function applyFilters() {
   const dateFrom = document.getElementById("filter-date-from")?.value || "";
   const dateTo   = document.getElementById("filter-date-to")?.value || "";
   const status   = ordersState.status || ""; // status is controlled by the tabs, not a dropdown
+  const prov     = document.getElementById("filter-prov-inline")?.value || "";
 
   if (dateFrom && dateTo && dateFrom > dateTo) {
     alert("❌ La fecha de inicio no puede ser mayor que la fecha de fin");
     return;
   }
 
-  ordersState = { ...ordersState, status, shop, dateFrom, dateTo, page: 1, ids: "" };
+  ordersState = { ...ordersState, status, shop, prov, dateFrom, dateTo, page: 1, ids: "" };
   ocultarFiltroIdsPedidos(false);
   clearOrdersSelection();
   fetchOrdersFiltered();
 }
+
+// Filtro por provincia de Pedidos: provincias de los pedidos de la cuenta.
+// Un solo país -> lista simple; varios (España y Portugal...) -> agrupadas
+// por país. Sin datos de provincia, el desplegable no se muestra.
+async function cargarFiltroProvincias() {
+  const sel = document.getElementById("filter-prov-inline");
+  if (!sel) return;
+  try {
+    const r = await fetch(`${API_BASE}/api/orders/provincias`, { headers: { Authorization: "Bearer " + getActiveToken() } });
+    const data = await r.json();
+    const lista = Array.isArray(data?.provincias) ? data.provincias : [];
+    if (!lista.length || !document.body.contains(sel)) return;
+    const NOMBRES = { ES: "España", PT: "Portugal", FR: "Francia", IT: "Italia", AD: "Andorra" };
+    const porPais = {};
+    lista.forEach(p => { (porPais[p.pais || ""] ||= []).push(p); });
+    // Países con más pedidos primero; provincias en orden alfabético
+    const paises = Object.keys(porPais).sort((a, b) =>
+      porPais[b].reduce((s, x) => s + x.n, 0) - porPais[a].reduce((s, x) => s + x.n, 0));
+    const opcion = p => `<option value="${escapeHtml((p.pais || "") + "|" + p.provincia)}">${escapeHtml(p.provincia)} (${Number(p.n).toLocaleString("es-ES")})</option>`;
+    const ordenar = arr => arr.slice().sort((a, b) => String(a.provincia).localeCompare(String(b.provincia), "es"));
+    let html = `<option value="">Todas las provincias</option>`;
+    if (paises.length === 1) html += ordenar(porPais[paises[0]]).map(opcion).join("");
+    else html += paises.map(c => `<optgroup label="${escapeHtml(NOMBRES[c] || c || "Otros")}">${ordenar(porPais[c]).map(opcion).join("")}</optgroup>`).join("");
+    const actual = ordersState.prov || "";
+    sel.innerHTML = html;
+    sel.value = actual;
+    sel.style.display = "";
+  } catch {}
+}
+window.cargarFiltroProvincias = cargarFiltroProvincias;
 
 function clearFilters() {
   ordersState = { q: "", status: "", shop: "", dateFrom: "", dateTo: "", page: 1, hasTracking: false, mrwRejected: false, ids: "" };
@@ -17783,6 +17823,7 @@ function clearFiltersInline() {
   if (df) df.value = "";
   if (dt) dt.value = "";
   if (sh) sh.value = "";
+  const pv = document.getElementById("filter-prov-inline"); if (pv) pv.value = "";
   const lbl = document.getElementById("filter-picker-label"); if (lbl) lbl.textContent = "Período";
   const s = window.__DPF._inst["filter"];
   if (s) { s.startDate=null; s.endDate=null; s.preset="personalizado"; s.presetLabel="Período"; }
