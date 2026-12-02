@@ -509,6 +509,9 @@ await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_phone TEX
 // la tienda escriba "Alacant"/"Alicante" o el pedido venga sin provincia.
 await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS ship_province TEXT`);
 await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS ship_country TEXT`);
+// Etiquetas del pedido (Shopify/ProfitCOD), tal cual se escribieron, para el
+// filtro por etiqueta de Pedidos (se compara sin mayúsculas).
+await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS tags_list TEXT[]`);
 await pool.query(`
   CREATE OR REPLACE FUNCTION profit_prov_es(zip TEXT) RETURNS TEXT AS $fn$
     SELECT CASE WHEN btrim(COALESCE(zip,'')) ~ '^[0-9]{5}$'
@@ -526,7 +529,12 @@ await pool.query(`
   CREATE OR REPLACE FUNCTION orders_set_customer_keys() RETURNS trigger AS $fn$
   DECLARE j JSON; tel TEXT; dir JSON; pais TEXT;
   BEGIN
-    IF TG_OP = 'INSERT' OR NEW.raw_json IS DISTINCT FROM OLD.raw_json OR NEW.customer_email IS NULL OR NEW.ship_country IS NULL THEN
+    IF TG_OP = 'INSERT' OR NEW.raw_json IS DISTINCT FROM OLD.raw_json OR NEW.customer_email IS NULL OR NEW.ship_country IS NULL OR NEW.tags_list IS NULL THEN
+      BEGIN
+        NEW.tags_list := COALESCE((SELECT array_agg(DISTINCT btrim(x)) FROM unnest(string_to_array(NULLIF(NEW.raw_json, '')::json->>'tags', ',')) x WHERE btrim(x) <> ''), ARRAY[]::TEXT[]);
+      EXCEPTION WHEN others THEN
+        NEW.tags_list := ARRAY[]::TEXT[];
+      END;
       BEGIN
         j := NULLIF(NEW.raw_json, '')::json;
         NEW.customer_email := lower(btrim(COALESCE(NULLIF(j->>'email',''), NULLIF(j->>'contact_email',''), j->'customer'->>'email', '')));
@@ -617,7 +625,7 @@ setTimeout(async function rellenarTanda() {
   try {
     const r = await pool.query(`
       UPDATE orders SET customer_email = customer_email
-      WHERE id IN (SELECT id FROM orders WHERE customer_email IS NULL OR search_text IS NULL OR note IS NULL OR ship_country IS NULL
+      WHERE id IN (SELECT id FROM orders WHERE customer_email IS NULL OR search_text IS NULL OR note IS NULL OR ship_country IS NULL OR tags_list IS NULL
                    ORDER BY id DESC LIMIT 250)`);
     global.__rellenoBusqueda.total += r.rowCount;
     global.__rellenoBusqueda.error = null;

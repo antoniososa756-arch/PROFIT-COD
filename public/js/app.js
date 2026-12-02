@@ -5240,6 +5240,11 @@ if (id === "pedidos") {
                 style="display:none;padding:7px 10px;border:1px solid #374151;border-radius:8px;font-size:13px;background:var(--card);color:var(--text);font-family:inherit;max-width:220px;">
                 <option value="">Todas las provincias</option>
               </select>
+              <select id="filter-tag-inline"
+                onchange="applyFilters()"
+                style="display:none;padding:7px 10px;border:1px solid #374151;border-radius:8px;font-size:13px;background:var(--card);color:var(--text);font-family:inherit;max-width:220px;">
+                <option value="">Todas las etiquetas</option>
+              </select>
               <button onclick="clearFiltersInline()" style="padding:7px 14px;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.4);border-radius:8px;color:#dc2626;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">Limpiar</button>
             </div>
 
@@ -5329,6 +5334,7 @@ if (id === "pedidos") {
     loadReclamosSet();
     checkMRWIntegration();
     cargarFiltroProvincias();
+    cargarFiltroEtiquetas();
 
     // Cargar tiendas en filtro inline
     fetch(`${API_BASE}/api/shopify/stores?all=true`, {
@@ -15671,7 +15677,9 @@ async function fetchOrdersFiltered() {
   if (ordersState.ids)         params.set("ids",         ordersState.ids);
   if (ordersState.carrier)     params.set("carrier",     ordersState.carrier);
   if (ordersState.prov)        params.set("prov",        ordersState.prov);
+  if (ordersState.tag)         params.set("tag",         ordersState.tag);
   { const pv = document.getElementById("filter-prov-inline"); if (pv && pv.value !== (ordersState.prov || "")) pv.value = ordersState.prov || ""; }
+  { const tg = document.getElementById("filter-tag-inline"); if (tg && tg.value !== (ordersState.tag || "")) tg.value = ordersState.tag || ""; }
   // Franja "Agencia: X" -- se pinta según ordersState, así desaparece sola
   // cuando cualquier otro filtro reinicia el estado sin agencia.
   {
@@ -16143,6 +16151,7 @@ async function setupOrderNavContext(orderId) {
     if (ordersState.mrwRejected) params.set("mrwRejected", "1");
     if (ordersState.carrier)     params.set("carrier", ordersState.carrier);
     if (ordersState.prov)        params.set("prov", ordersState.prov);
+    if (ordersState.tag)         params.set("tag", ordersState.tag);
 
     const res = await fetch(`${API_BASE}/api/orders/ids?${params}`, {
       headers: { Authorization: "Bearer " + getActiveToken() }
@@ -17763,13 +17772,14 @@ function applyFilters() {
   const dateTo   = document.getElementById("filter-date-to")?.value || "";
   const status   = ordersState.status || ""; // status is controlled by the tabs, not a dropdown
   const prov     = document.getElementById("filter-prov-inline")?.value || "";
+  const tag      = document.getElementById("filter-tag-inline")?.value || "";
 
   if (dateFrom && dateTo && dateFrom > dateTo) {
     alert("❌ La fecha de inicio no puede ser mayor que la fecha de fin");
     return;
   }
 
-  ordersState = { ...ordersState, status, shop, prov, dateFrom, dateTo, page: 1, ids: "" };
+  ordersState = { ...ordersState, status, shop, prov, tag, dateFrom, dateTo, page: 1, ids: "" };
   ocultarFiltroIdsPedidos(false);
   clearOrdersSelection();
   fetchOrdersFiltered();
@@ -17805,6 +17815,25 @@ async function cargarFiltroProvincias() {
 }
 window.cargarFiltroProvincias = cargarFiltroProvincias;
 
+// Filtro por etiqueta de Pedidos: las etiquetas que tienen los pedidos de la
+// cuenta (las de Shopify, también las puestas desde ProfitCOD).
+async function cargarFiltroEtiquetas() {
+  const sel = document.getElementById("filter-tag-inline");
+  if (!sel) return;
+  try {
+    const r = await fetch(`${API_BASE}/api/orders/etiquetas`, { headers: { Authorization: "Bearer " + getActiveToken() } });
+    const data = await r.json();
+    const lista = (Array.isArray(data?.etiquetas) ? data.etiquetas : [])
+      .slice().sort((a, b) => String(a.etiqueta).localeCompare(String(b.etiqueta), "es", { sensitivity: "base" }));
+    if (!lista.length || !document.body.contains(sel)) return;
+    sel.innerHTML = `<option value="">Todas las etiquetas</option>` +
+      lista.map(t => `<option value="${escapeHtml(t.etiqueta)}">${escapeHtml(t.etiqueta)} (${Number(t.n).toLocaleString("es-ES")})</option>`).join("");
+    sel.value = ordersState.tag || "";
+    sel.style.display = "";
+  } catch {}
+}
+window.cargarFiltroEtiquetas = cargarFiltroEtiquetas;
+
 function clearFilters() {
   ordersState = { q: "", status: "", shop: "", dateFrom: "", dateTo: "", page: 1, hasTracking: false, mrwRejected: false, ids: "" };
   ocultarFiltroIdsPedidos(false);
@@ -17824,6 +17853,7 @@ function clearFiltersInline() {
   if (dt) dt.value = "";
   if (sh) sh.value = "";
   const pv = document.getElementById("filter-prov-inline"); if (pv) pv.value = "";
+  const tg = document.getElementById("filter-tag-inline"); if (tg) tg.value = "";
   const lbl = document.getElementById("filter-picker-label"); if (lbl) lbl.textContent = "Período";
   const s = window.__DPF._inst["filter"];
   if (s) { s.startDate=null; s.endDate=null; s.preset="personalizado"; s.presetLabel="Período"; }

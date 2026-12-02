@@ -69,6 +69,11 @@ function buildOrdersWhere(req, userId) {
     conditions.push(`o.ship_country = $${i++} AND o.ship_province = $${i++}`);
     params.push(pais || "", resto.join("|"));
   }
+  // Etiqueta (sin distinguir mayúsculas, ver tags_list en db.js)
+  if (req.query.tag) {
+    conditions.push(`EXISTS (SELECT 1 FROM unnest(o.tags_list) t WHERE lower(t) = lower($${i++}))`);
+    params.push(String(req.query.tag).trim());
+  }
   if (hasTracking) { conditions.push(`o.tracking_number IS NOT NULL AND o.tracking_number != ''`); }
   // Agencia (ctt|mrw): misma regla que Métricas, ver server/utils/carrier.js
   const carrierSql = carrierCond(req.query.carrier);
@@ -123,6 +128,26 @@ router.get("/provincias", auth, async (req, res) => {
   } catch (e) {
     console.error("Provincias error:", e);
     res.status(500).json({ error: "Error obteniendo provincias" });
+  }
+});
+
+// GET /api/orders/etiquetas — etiquetas de los pedidos de la cuenta con cuántos
+// pedidos tiene cada una (filtro de Pedidos). Se agrupan sin mayúsculas y se
+// muestra la forma más usada.
+router.get("/etiquetas", auth, async (req, res) => {
+  try {
+    const rows = await db.all(
+      `SELECT mode() WITHIN GROUP (ORDER BY t) AS etiqueta, COUNT(DISTINCT o.id)::int AS n
+         FROM orders o, unnest(o.tags_list) t
+        WHERE (o.shop_id IN (SELECT id FROM shops WHERE user_id = $1) OR (SELECT shop_domain FROM shops WHERE id = o.shop_id) IN (SELECT shop_domain FROM shops WHERE user_id = $1 AND status <> 'deleted'))
+        GROUP BY lower(t)
+        ORDER BY 1`,
+      [req.user.id]
+    );
+    res.json({ etiquetas: rows || [] });
+  } catch (e) {
+    console.error("Etiquetas error:", e);
+    res.status(500).json({ error: "Error obteniendo etiquetas" });
   }
 });
 
