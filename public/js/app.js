@@ -7967,8 +7967,8 @@ function openUserSection(type) {
     subtitle.textContent = "Configuración de la cuenta";
     crumb.textContent = "Ajustes";
 
-    box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap-reverse;">
-      <div style="max-width:520px;flex:1 1 320px;">
+    box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;">
+      <div style="max-width:520px;flex:1 1 320px;order:1;">
       <div style="font-weight:700;font-size:15px;margin-bottom:4px;">Datos de facturación</div>
       <div style="color:#6b6b6b;font-size:13px;margin-bottom:20px;">Información de tu empresa para la facturación</div>
       <div style="display:flex;flex-direction:column;gap:12px;">
@@ -7990,7 +7990,7 @@ function openUserSection(type) {
         <button onclick="showCancelAccount()" style="padding:9px 22px;background:#dc2626;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">Cancelar cuenta</button>
       </div>
       </div>
-      <button onclick="verFacturasPlan()" style="display:inline-flex;align-items:center;gap:7px;padding:9px 16px;background:#111;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap;margin-left:auto;">
+      <button onclick="verFacturasPlan()" style="display:inline-flex;align-items:center;gap:7px;padding:9px 16px;background:#111;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap;margin-left:auto;align-self:flex-start;order:2;">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
         Ver facturas
       </button>
