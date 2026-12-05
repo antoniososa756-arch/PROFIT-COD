@@ -380,6 +380,10 @@ router.post("/sync-orders", auth, async (req, res) => {
                ON CONFLICT(order_id) DO UPDATE SET
                  shop_domain = EXCLUDED.shop_domain,
                  fulfillment_status = CASE
+                   -- Estados finales (incluidos los de Envío manual, sin
+                   -- seguimiento) no se pisan con el de Shopify
+                   WHEN orders.fulfillment_status IN ('entregado','devuelto','destruido','cancelado') AND EXCLUDED.fulfillment_status <> 'cancelado'
+                   THEN orders.fulfillment_status
                    WHEN orders.tracking_number IS NOT NULL
                    THEN orders.fulfillment_status
                    ELSE EXCLUDED.fulfillment_status

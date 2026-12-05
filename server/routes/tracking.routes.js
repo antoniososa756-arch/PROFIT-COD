@@ -168,6 +168,51 @@ router.use(async (req, res, next) => {
   next();
 });
 
+// ── Envío manual (ver envio-manual.js): etiqueta que marca los pedidos como
+// entregados y cobrados ──
+router.get("/envio-manual", auth, async (req, res) => {
+  try {
+    const em = require("../envio-manual");
+    await em.asegurarTabla(req.db);
+    const cfg = await req.db.get("SELECT etiqueta, last_run FROM envio_manual_config WHERE user_id = $1", [req.user.id]);
+    let pedidos = 0;
+    if (cfg) {
+      const r = await req.db.get(
+        `SELECT COUNT(*)::int AS n FROM orders o WHERE o.carrier = 'manual'
+           AND (o.shop_id IN (SELECT id FROM shops WHERE user_id = $1) OR (SELECT shop_domain FROM shops WHERE id = o.shop_id) IN (SELECT shop_domain FROM shops WHERE user_id = $1 AND status <> 'deleted'))`,
+        [req.user.id]);
+      pedidos = r?.n || 0;
+    }
+    res.json({ activo: !!cfg, etiqueta: cfg?.etiqueta || "", last_run: cfg?.last_run || null, pedidos });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.post("/envio-manual", auth, async (req, res) => {
+  const etiqueta = String(req.body?.etiqueta || "").trim();
+  if (!etiqueta) return res.status(400).json({ error: "Escribe la etiqueta" });
+  if (etiqueta.includes(",")) return res.status(400).json({ error: "Solo una etiqueta (sin comas)" });
+  if (etiqueta.length > 60) return res.status(400).json({ error: "Etiqueta demasiado larga" });
+  try {
+    const em = require("../envio-manual");
+    await em.asegurarTabla(req.db);
+    await req.db.run(
+      `INSERT INTO envio_manual_config (user_id, etiqueta) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET etiqueta = EXCLUDED.etiqueta`,
+      [req.user.id, etiqueta]);
+    const r = await em.aplicarParaUsuario(req.db, req.user.id, etiqueta);
+    res.json({ ok: true, ...r });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Desactivar: los pedidos ya marcados se quedan como están.
+router.delete("/envio-manual", auth, async (req, res) => {
+  try {
+    await require("../envio-manual").asegurarTabla(req.db);
+    await req.db.run("DELETE FROM envio_manual_config WHERE user_id = $1", [req.user.id]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── Agencias de envío conectadas (registro en utils/carrier.js) ──
 // Lo usan Reembolsos, Métricas, Rentabilidad y el widget del menú para
 // mostrar solo las agencias que la cuenta tiene conectadas.

@@ -496,6 +496,11 @@ function startCrons() {
   const syncCEX = () => require("./cex-sync").syncAllCEX(db).catch(e => console.error("[CRON] CEX:", e.message));
   setInterval(syncCEX, 5 * 60 * 1000);
   setTimeout(syncCEX, 2 * 60 * 1000);
+  // Envío manual cada 2 minutos: pedidos con la etiqueta configurada ->
+  // entregados y cobrados (ver envio-manual.js)
+  const envioManual = () => require("./envio-manual").aplicarTodos(db).catch(e => console.error("[CRON] Envío manual:", e.message));
+  setInterval(envioManual, 2 * 60 * 1000);
+  setTimeout(envioManual, 45 * 1000);
 
   // También ejecutar una vez al arrancar (después de 30s para que la DB esté lista)
   setTimeout(syncAllShopifyOrders, 30 * 1000);

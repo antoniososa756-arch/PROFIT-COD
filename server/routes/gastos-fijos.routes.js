@@ -17,7 +17,8 @@ async function ensureBaseRows(userId) {
     const { agenciasConectadas } = require("../utils/carrier");
     const todas = (await db.all("SELECT upper(btrim(nombre)) AS n FROM gastos_fijos WHERE user_id = ?", [userId])).map(r => r.n);
     for (const a of await agenciasConectadas(db, userId)) {
-      if (!a.conectada || a.id === "mrw" || todas.includes(a.nombre.toUpperCase())) continue;
+      // Envío manual: sin factura de agencia (su coste va en Precio unit. envío)
+      if (!a.conectada || a.id === "mrw" || a.manual || todas.includes(a.nombre.toUpperCase())) continue;
       await db.run("INSERT INTO gastos_fijos (user_id, nombre, precio_unit, fijo, orden) VALUES (?, ?, 0, 1, 0)", [userId, a.nombre]);
     }
   } catch (e) { console.warn("Filas de agencia en gastos fijos:", e.message); }

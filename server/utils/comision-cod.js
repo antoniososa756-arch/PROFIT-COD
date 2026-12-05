@@ -12,7 +12,8 @@ async function comisionesUsuario(db, userId) {
 
 function reglaAgencia(cfg, id) {
   const c = (cfg || {})[id];
-  if (!c) return { fijo: COMISION_COD_DEFECTO, pct: 0 };
+  // Envío manual: el vendedor cobra él mismo, sin comisión salvo que la configure
+  if (!c) return id === "manual" ? { fijo: 0, pct: 0 } : { fijo: COMISION_COD_DEFECTO, pct: 0 };
   return { fijo: parseFloat(c.fijo) || 0, pct: parseFloat(c.pct) || 0 };
 }
 

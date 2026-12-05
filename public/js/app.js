@@ -4345,7 +4345,7 @@ if (id === "tiendas") {
 
   // ── Tarjetas de integración (mismo estilo que las de tiendas) ──
   // Logos en public/img/logos (iconos oficiales de cada web).
-  const INTEG_LOGOS = { mrw: "/img/logos/mrw.png", ctt: "/img/logos/ctt.jpg", gmail: "/img/logos/gmail.png", titan: "/img/logos/titan.png", cex: "/img/logos/correos-express.svg" };
+  const INTEG_LOGOS = { mrw: "/img/logos/mrw.png", ctt: "/img/logos/ctt.jpg", gmail: "/img/logos/gmail.png", titan: "/img/logos/titan.png", cex: "/img/logos/correos-express.svg", manual: "/img/logos/envio-manual.svg" };
   // Tarjeta de una integración que aún no está disponible (Correos Express)
   function integCardProximamente({ logo, badge, name, sub, texto, extra }) {
     return `
@@ -4479,10 +4479,11 @@ if (id === "tiendas") {
     const grid = document.getElementById("agencias-grid");
     if (!grid) return;
     const h = { Authorization: "Bearer " + getActiveToken() };
-    const [mrw, ctt, ags] = await Promise.all([
+    const [mrw, ctt, ags, man] = await Promise.all([
       fetch(`${API_BASE}/api/tracking/mrw-credentials`, { headers: h }).then(r => r.json()).catch(() => ({})),
       fetch(`${API_BASE}/api/tracking/ctt-credentials`, { headers: h }).then(r => r.json()).catch(() => ({})),
       fetch(`${API_BASE}/api/tracking/agencias`, { headers: h }).then(r => r.json()).catch(() => ({})),
+      fetch(`${API_BASE}/api/tracking/envio-manual`, { headers: h }).then(r => r.json()).catch(() => ({})),
     ]);
     const cttEstado = ctt.integrated && ctt.area_conectada ? { tipo: "ok", texto: "Conectado" }
       : ctt.integrated ? { tipo: "warn", texto: "Falta Área de Clientes" } : { tipo: "off", texto: "No conectado" };
@@ -4511,8 +4512,84 @@ if (id === "tiendas") {
         estado: (ags.agencias || []).some(a => a.id === "cex" && a.conectada) ? { tipo: "ok", texto: "Activo" } : { tipo: "off", texto: "Sin envíos de CEX" },
         meta: ["No necesita credenciales: se activa sola al detectar envíos de Correos Express", "Estados sincronizados cada 5 min"],
         actions: currentUser?.role === "Administrador" ? `<button class="btn-secondary" onclick="cexDiagnostico()">🔎 Diagnóstico</button>` : "",
+      }) +
+      // Envío manual: el vendedor reparte y cobra él mismo (ver server/envio-manual.js)
+      integCard({
+        logo: INTEG_LOGOS.manual, badge: "Agencia de envío", name: "Envío manual", sub: "Repartes y cobras tú",
+        estado: man.activo ? { tipo: "ok", texto: "Activo" } : { tipo: "off", texto: "No configurado" },
+        meta: man.activo
+          ? [`Etiqueta: <b>${escapeHtml(man.etiqueta)}</b>`, `${man.pedidos || 0} pedidos entregados y pagados`]
+          : ["Pedidos con tu etiqueta → entregados y pagados solos"],
+        actions: `<button class="btn-primary" onclick="gestionarEnvioManual()">⚙ ${man.activo ? "Gestionar" : "Configurar"}</button>`
+          + (man.activo ? `<button class="btn-secondary" onclick="desactivarEnvioManual()">Desactivar</button>` : ""),
       });
   }
+
+  // Ventana de Envío manual: elegir la etiqueta (las de Shopify / ProfitCOD)
+  window.gestionarEnvioManual = async function() {
+    const h = { Authorization: "Bearer " + getActiveToken() };
+    const [cfg, et] = await Promise.all([
+      fetch(`${API_BASE}/api/tracking/envio-manual`, { headers: h }).then(r => r.json()).catch(() => ({})),
+      fetch(`${API_BASE}/api/orders/etiquetas`, { headers: h }).then(r => r.json()).catch(() => ({})),
+    ]);
+    const opciones = (et.etiquetas || []).map(e => `<option value="${escapeHtml(e.tag || e.etiqueta || e.nombre || "")}"></option>`).join("");
+    abrirModalIntegracion({
+      logo: INTEG_LOGOS.manual,
+      title: "Envío manual",
+      sub: "Para los pedidos que envías tú mismo, sin agencia ni seguimiento",
+      tab: "agencia",
+      bodyHtml: `
+        <div style="background:rgba(22,163,74,.08);border:1px solid rgba(22,163,74,.35);border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.55;color:var(--text);margin-bottom:16px;">
+          <b>Los pedidos con esta etiqueta se marcarán automáticamente como ENTREGADOS y como PAGADOS.</b><br>
+          No quedan pendientes de pago (el cobro lo recibes tú) y no se consultan en ninguna agencia de envío ni seguimiento.
+        </div>
+        <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;">Etiqueta</label>
+        <input id="em-etiqueta" list="em-etiquetas" value="${escapeHtml(cfg.etiqueta || "")}" placeholder="Ej: envio-manual" autocomplete="off"
+          style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;color:var(--text);background:var(--card);box-sizing:border-box;">
+        <datalist id="em-etiquetas">${opciones}</datalist>
+        <div style="font-size:12px;color:var(--muted);margin-top:6px;line-height:1.5;">
+          Una sola etiqueta, la que tú prefieras (no distingue mayúsculas). Ponla en el pedido desde Shopify o desde ProfitCOD: en 2 minutos como mucho queda entregado y pagado.
+          También se aplica a los pedidos que ya la tengan. Los cancelados y devueltos no se tocan.
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-top:10px;line-height:1.5;">
+          Sin comisión COD. Si quieres contar un coste por envío, ponlo en <b>Gastos fijos → Precio unit. envío → Envío manual</b>.
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px;">
+          <button class="btn-primary" id="em-guardar" onclick="guardarEnvioManual()">💾 Guardar etiqueta</button>
+          <span id="em-msg" style="font-size:13px;"></span>
+        </div>`,
+    });
+  };
+
+  window.guardarEnvioManual = async function() {
+    const inp = document.getElementById("em-etiqueta");
+    const msg = document.getElementById("em-msg");
+    const btn = document.getElementById("em-guardar");
+    const etiqueta = (inp?.value || "").trim();
+    if (!etiqueta) { msg.style.color = "#dc2626"; msg.textContent = "Escribe la etiqueta"; return; }
+    btn.disabled = true; msg.style.color = "var(--muted)"; msg.textContent = "⏳ Guardando y aplicando…";
+    try {
+      const r = await fetch(`${API_BASE}/api/tracking/envio-manual`, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + getActiveToken(), "Content-Type": "application/json" },
+        body: JSON.stringify({ etiqueta }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Error");
+      msg.style.color = "#16a34a";
+      msg.textContent = `✓ Guardado. ${d.entregados ? `${d.entregados} pedidos marcados como entregados y pagados.` : "Ahora mismo no hay pedidos nuevos con esa etiqueta."}`;
+      window.__agenciasInflight = null; // la lista de agencias cambia (Envío manual)
+    } catch (e) {
+      msg.style.color = "#dc2626"; msg.textContent = e.message;
+    } finally { btn.disabled = false; }
+  };
+
+  window.desactivarEnvioManual = async function() {
+    if (!confirm("¿Desactivar Envío manual?\n\nLos pedidos ya marcados se quedan entregados y pagados; los nuevos con la etiqueta dejarán de marcarse.")) return;
+    await fetch(`${API_BASE}/api/tracking/envio-manual`, { method: "DELETE", headers: { Authorization: "Bearer " + getActiveToken() } }).catch(() => {});
+    window.__agenciasInflight = null;
+    switchIntegracionesTab("agencia");
+  };
   window.gestionarAgencia = function(ag) {
     abrirModalIntegracion({
       logo: INTEG_LOGOS[ag],
@@ -10943,15 +11020,21 @@ function precioEnvioAgencia(precios, id) {
 const COMISION_COD_DEFECTO = 0.67;
 function comisionAgencia(precios, id) {
   const c = (precios?.comisiones_agencia || {})[id];
-  if (!c) return { fijo: COMISION_COD_DEFECTO, pct: 0 };
+  // Envío manual: el vendedor cobra él mismo -> sin comisión salvo que la configure
+  if (!c) return id === "manual" ? { fijo: 0, pct: 0 } : { fijo: COMISION_COD_DEFECTO, pct: 0 };
   return { fijo: parseFloat(c.fijo) || 0, pct: parseFloat(c.pct) || 0 };
+}
+// Agencia a la que van los pedidos aún sin agencia detectada: la primera
+// conectada que no sea Envío manual (esos siempre llevan carrier='manual').
+function agenciaPorDefecto(agencias) {
+  return (agencias || []).find(a => a.id !== "manual")?.id || "mrw";
 }
 
 // Comisión COD de una lista de pedidos COD entregados, cada uno con la de SU
 // agencia. Pedidos sin agencia detectada -> primera agencia conectada (o MRW),
 // igual que costeEnviosPorAgencia. Devuelve { total, detalle, texto }.
 function comisionCODPorAgencia(pedidos, precios, agencias) {
-  const porDefecto = agencias?.[0]?.id || "mrw";
+  const porDefecto = agenciaPorDefecto(agencias);
   const nombres = window.__agenciasNombres || {};
   const grupos = {};
   (pedidos || []).forEach(o => {
@@ -10990,7 +11073,7 @@ function esFilaEnvio(g) {
 // (valor mes de su fila en Gastos fijos): la factura de cada agencia se reparte
 // solo entre los envíos de esa agencia (los devueltos cuentan doble).
 function costeEnviosFacturas(gastosFijos, pedidosGlobales, pedidosTienda, agencias) {
-  const porDefecto = agencias?.[0]?.id || "mrw";
+  const porDefecto = agenciaPorDefecto(agencias);
   const facturas = {};
   (gastosFijos || []).forEach(g => {
     const id = idAgenciaDeFila(g.nombre);
@@ -11017,7 +11100,7 @@ function costeEnviosFacturas(gastosFijos, pedidosGlobales, pedidosTienda, agenci
 // (los devueltos cuentan doble: ida y vuelta). Los pedidos aún sin agencia
 // detectada van a la primera agencia conectada (o MRW si no hay ninguna).
 function costeEnviosPorAgencia(envios, precios, agencias) {
-  const porDefecto = agencias?.[0]?.id || "mrw";
+  const porDefecto = agenciaPorDefecto(agencias);
   const nombres = window.__agenciasNombres || {};
   const grupos = {};
   envios.forEach(o => {
@@ -18709,7 +18792,9 @@ async function loadSidebarReembolsos() {
   try {
     const h = { Authorization: "Bearer " + getActiveToken() };
     const ags = await getAgenciasConectadas();
-    SIDEBAR_REE_AGENCIAS = ags.length ? ags.map(a => [a.id, a.nombre]) : [["", ""]];
+    // Envío manual nunca tiene pendientes (se marcan cobrados solos)
+    const _agsRee = ags.filter(a => a.id !== "manual");
+    SIDEBAR_REE_AGENCIAS = _agsRee.length ? _agsRee.map(a => [a.id, a.nombre]) : [["", ""]];
     document.querySelectorAll(".sidebar-ree-arrow").forEach(b => { b.style.display = SIDEBAR_REE_AGENCIAS.length > 1 ? "" : "none"; });
     const [carrier, nombre] = SIDEBAR_REE_AGENCIAS[sidebarReeIdx()];
     const titleEl = document.getElementById("sidebar-ree-title");
@@ -18838,7 +18923,8 @@ async function checkNotificaciones() {
       if (estado === "entregado") {
         const notiId = `entregado_${id}`;
         if (!permShown.has(notiId)) {
-          if ((estadoAnterior && estadoAnterior !== "entregado") || (!estadoAnterior && cambioReciente)) {
+          // Envío manual: lo marca el propio vendedor con su etiqueta, sin aviso
+          if (o.carrier !== "manual" && ((estadoAnterior && estadoAnterior !== "entregado") || (!estadoAnterior && cambioReciente))) {
             // Transición detectada: mostrar notificación
             const txt = `${nombre} · Pedido realizado el ${fechaPedidoHecho || "-"} · Entregado a las ${horaDetectada}${agenciaTxt}`;
             const html = `<div style="font-weight:500;color:var(--text);font-size:12.5px;margin-bottom:1px;">${escapeHtml(nombre)}</div><div style="font-size:11px;color:var(--muted);display:flex;flex-wrap:wrap;gap:2px 8px;"><span>Pedido <b style="color:#4169e1;">${fechaPedidoHecho || "-"}</b></span>${agenciaNoti ? `<span>Agencia <b style="color:var(--text);">${agenciaNoti}</b></span>` : ""}<span>Entregado <b style="color:#16a34a;">${horaDetectada}</b></span></div>`;

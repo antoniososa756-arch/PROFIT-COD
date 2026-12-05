@@ -8,6 +8,10 @@ const AGENCIAS = [
   // Correos Express no necesita credenciales (ver cex-sync.js): cuenta como
   // conectada si la cuenta tiene pedidos de CEX.
   { id: "cex", nombre: "CEX", nombreLargo: "Correos Express", tabla: null },
+  // Envío manual (ver envio-manual.js): el vendedor reparte y cobra él mismo.
+  // Conectada si tiene etiqueta configurada. Sin comisión COD por defecto,
+  // sin factura de agencia y nunca pendiente de pago.
+  { id: "manual", nombre: "Envío manual", nombreLargo: "Envío manual", tabla: "envio_manual_config", manual: true },
 ];
 const AGENCIA_IDS = AGENCIAS.map((a) => a.id);
 
@@ -25,7 +29,7 @@ async function agenciasConectadas(db, userId) {
                AND (o.shop_id IN (SELECT id FROM shops WHERE user_id = $1) OR (SELECT shop_domain FROM shops WHERE id = o.shop_id) IN (SELECT shop_domain FROM shops WHERE user_id = $1 AND status <> 'deleted'))
              LIMIT 1`, [userId, a.id]));
     } catch (e) {} // tabla aún sin crear = no conectada
-    out.push({ id: a.id, nombre: a.nombre, nombreLargo: a.nombreLargo, conectada });
+    out.push({ id: a.id, nombre: a.nombre, nombreLargo: a.nombreLargo, conectada, manual: !!a.manual });
   }
   return out;
 }
