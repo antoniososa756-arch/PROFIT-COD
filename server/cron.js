@@ -482,6 +482,12 @@ async function syncAllGmailPDF() {
 
 // ── Arrancar los crons ───────────────────────────────────────────────────────
 function startCrons() {
+  // Tokens de Shopify de 24 h (apps del Dev Dashboard, ver utils/shopify-token.js):
+  // renovarlos antes de que caduquen, al arrancar y cada 30 min
+  const renovarTokens = () => require("./utils/shopify-token").refrescarTokensTiendas(db).catch(e => console.error("[CRON] Tokens Shopify:", e.message));
+  setTimeout(renovarTokens, 10 * 1000);
+  setInterval(renovarTokens, 30 * 60 * 1000);
+
   // Sync Shopify cada 1 minuto
   setInterval(syncAllShopifyOrders, 1 * 60 * 1000);
   // Sync CTT cada 5 minutos

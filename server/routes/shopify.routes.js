@@ -128,33 +128,62 @@ router.get("/callback", async (req, res) => {
 });
 
 router.post("/connect-token", auth, async (req, res) => {
-  let { shop, accessToken, appSecret } = req.body;
+  let { shop, accessToken, appSecret, clientId, clientSecret } = req.body;
   const userId = req.user.id;
-  if (!shop || !accessToken) return res.status(400).json({ error: "Debes proporcionar dominio y access token" });
+  clientId = String(clientId || "").trim();
+  clientSecret = String(clientSecret || "").trim();
+  const conCredenciales = !!(clientId && clientSecret);
+  if (!shop || (!accessToken && !conCredenciales)) return res.status(400).json({ error: "Debes proporcionar el dominio y el Client ID + Client secret de la app (o un access token)" });
 if (!appSecret) appSecret = process.env.SHOPIFY_API_SECRET || "";
 
   appSecret = appSecret.trim();
   shop = shop.replace(/^https?:\/\//, "").replace(/\/$/, "").toLowerCase();
-  accessToken = accessToken.trim();
+  if (!shop.includes(".myshopify.com")) shop = shop + ".myshopify.com";
+  accessToken = String(accessToken || "").trim();
 
   try {
+    // Apps del Dev Dashboard (nuevas): token de 24 h pedido con Client ID +
+    // Client secret, que se renueva solo (ver utils/shopify-token.js). El
+    // Client secret es también el que firma los webhooks.
+    let tokenExpira = null;
+    const { pedirTokenClientCredentials, asegurarColumnas } = require("../utils/shopify-token");
+    await asegurarColumnas(db);
+    if (conCredenciales) {
+      try {
+        const tk = await pedirTokenClientCredentials(shop, clientId, clientSecret);
+        accessToken = tk.accessToken;
+        tokenExpira = tk.expiresAt;
+        appSecret = clientSecret;
+      } catch (e) {
+        return res.status(401).json({ error: e.message });
+      }
+    }
+
     const response = await fetch(`https://${shop}/admin/api/2024-10/shop.json`, {
       headers: { "X-Shopify-Access-Token": accessToken },
     });
-    if (!response.ok) return res.status(401).json({ error: "No autorizado por Shopify" });
+    if (!response.ok) {
+      let detalle = "";
+      try { detalle = JSON.stringify((await response.json()).errors || ""); } catch (e) {}
+      if (/non-expiring/i.test(detalle))
+        return res.status(401).json({ error: "Shopify ya no acepta Access Tokens permanentes para esta app (apps creadas desde el 1 de diciembre de 2026). Conecta la tienda con el Client ID y el Client secret de la app." });
+      return res.status(401).json({ error: "No autorizado por Shopify" });
+    }
 
     const data = await response.json();
     const myshopifyDomain = data.shop.myshopify_domain.toLowerCase();
 
     await db.run(
-      `INSERT INTO shops (user_id, shop_domain, access_token, app_secret, status, last_sync)
-       VALUES ($1, $2, $3, $4, 'active', now()::text)
+      `INSERT INTO shops (user_id, shop_domain, access_token, app_secret, status, last_sync, client_id, token_expires_at)
+       VALUES ($1, $2, $3, $4, 'active', now()::text, $5, $6)
        ON CONFLICT(user_id, shop_domain) DO UPDATE SET
          access_token = EXCLUDED.access_token,
          app_secret = EXCLUDED.app_secret,
+         client_id = EXCLUDED.client_id,
+         token_expires_at = EXCLUDED.token_expires_at,
          status = 'active',
          last_sync = now()::text`,
-      [userId, myshopifyDomain, accessToken, appSecret]
+      [userId, myshopifyDomain, accessToken, appSecret, conCredenciales ? clientId : null, tokenExpira]
     );
 
     const webhookUrl = `${process.env.APP_URL}/api/shopify/webhooks/orders`;

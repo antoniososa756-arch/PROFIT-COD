@@ -93,15 +93,43 @@
         />
       </div>
 
-      <div>
-        <label style="font-size:13px;font-weight:600;">Access Token</label>
+      <!-- Apps nuevas (Dev Dashboard, desde dic-2026): Client ID + Client secret -->
+      <div id="pf-cred-wrap" style="display:flex;flex-direction:column;gap:12px;">
+        <div>
+          <label style="font-size:13px;font-weight:600;">Client ID</label>
+          <input
+            id="pf-client-id"
+            placeholder="ID de cliente de la app"
+            autocomplete="off"
+            style="width:100%;padding:10px;border-radius:8px;border:1px solid #d1d5db;"
+          />
+        </div>
+        <div>
+          <label style="font-size:13px;font-weight:600;">Client secret</label>
+          <input
+            id="pf-client-secret"
+            type="password"
+            placeholder="Secreto de cliente de la app"
+            autocomplete="new-password"
+            style="width:100%;padding:10px;border-radius:8px;border:1px solid #d1d5db;"
+          />
+          <div style="font-size:12px;color:#6b7280;margin-top:4px;">
+            Shopify → Dev Dashboard → tu app → Configuración (Settings) → Credenciales. La app debe estar instalada en la tienda.
+          </div>
+        </div>
+        <a href="#" onclick="event.preventDefault();document.getElementById('pf-token-wrap').style.display='block';this.style.display='none';" style="font-size:12px;color:#6b7280;">¿Tienes un Access Token antiguo (shpat_)?</a>
+      </div>
+
+      <!-- Apps antiguas (creadas en el admin antes de dic-2026): Access Token -->
+      <div id="pf-token-wrap" style="display:none;">
+        <label style="font-size:13px;font-weight:600;">Access Token (apps antiguas)</label>
         <input
           id="pf-access-token"
           placeholder="shpat_xxxxxxxxxxxxxxxxxxxxxxxx"
           style="width:100%;padding:10px;border-radius:8px;border:1px solid #d1d5db;"
         />
         <div style="font-size:12px;color:#6b7280;margin-top:4px;">
-          Encuéntralo en Shopify → Configuración → Apps → Tu app privada
+          Solo para apps creadas antes del 1 de diciembre de 2026. Las nuevas solo funcionan con Client ID y Client secret.
         </div>
       </div>
 

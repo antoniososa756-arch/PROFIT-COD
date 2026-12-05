@@ -6218,7 +6218,7 @@ if (id === "ayuda") {
           <div class="hc-steps">
             <div class="hc-step"><span class="hc-step-num">1</span><span class="hc-step-text">Ve a <strong>Integraciones → Tiendas</strong> y pulsa <strong>+ Conectar tienda Shopify</strong>.</span></div>
             <div class="hc-step"><span class="hc-step-num">2</span><span class="hc-step-text">Introduce el <strong>dominio</strong> (formato: tutienda.myshopify.com).</span></div>
-            <div class="hc-step"><span class="hc-step-num">3</span><span class="hc-step-text">Introduce el <strong>Access Token</strong> (empieza por <code>shpat_</code>). Lo encuentras en Shopify → Configuración → Apps → Tu app → Credenciales API.</span></div>
+            <div class="hc-step"><span class="hc-step-num">3</span><span class="hc-step-text">Introduce el <strong>Client ID</strong> y el <strong>Client secret</strong> de tu app (Shopify → Dev Dashboard → tu app → Configuración). Las apps antiguas creadas antes del 1 de diciembre de 2026 también pueden usar su <strong>Access Token</strong> (<code>shpat_</code>).</span></div>
             <div class="hc-step"><span class="hc-step-num">4</span><span class="hc-step-text">Introduce el <strong>App Secret</strong> de la misma pantalla.</span></div>
             <div class="hc-step"><span class="hc-step-num">5</span><span class="hc-step-text">Guarda. Los pedidos y productos comenzarán a sincronizarse automáticamente.</span></div>
           </div>
@@ -9824,9 +9824,12 @@ window.pickStoreColor = pickStoreColor;
 async function submitShopifyConnection() {
   let shop = document.getElementById("pf-shop-domain")?.value.trim();
   const accessToken = document.getElementById("pf-access-token")?.value.trim();
+  const clientId = document.getElementById("pf-client-id")?.value.trim();
+  const clientSecret = document.getElementById("pf-client-secret")?.value.trim();
 
   if (!shop) { alert("Introduce el dominio de la tienda"); return; }
-  if (!accessToken) { alert("Introduce el Access Token"); return; }
+  // Apps nuevas: Client ID + Client secret. Apps antiguas: Access Token.
+  if (!(clientId && clientSecret) && !accessToken) { alert("Introduce el Client ID y el Client secret de la app"); return; }
   if (!shop.includes(".myshopify.com")) shop = shop + ".myshopify.com";
 
   try {
@@ -9836,7 +9839,7 @@ async function submitShopifyConnection() {
         "Content-Type": "application/json",
         Authorization: "Bearer " + getActiveToken(),
       },
-      body: JSON.stringify({ shop, accessToken }),
+      body: JSON.stringify(clientId && clientSecret ? { shop, clientId, clientSecret } : { shop, accessToken }),
     });
 
     const data = await res.json();
@@ -9846,6 +9849,8 @@ async function submitShopifyConnection() {
       return;
     }
 
+    // No dejar el Client secret / token en la página tras conectar
+    ["pf-client-secret", "pf-access-token"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
     closeShopifyStep4();
     setSection("tiendas");
   } catch (err) {
