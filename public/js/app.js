@@ -12716,6 +12716,8 @@ async function guardarPreciosGlobales() {
       body: JSON.stringify({ precio_mrw: mrw, precio_logistica: log, precios_agencia, comisiones_agencia })
     });
     window.__preciosGF = { ...(window.__preciosGF || {}), precio_mrw: mrw, precio_logistica: log, precios_agencia, comisiones_agencia };
+    // El "Pendiente" del menú descuenta la comisión COD: refrescarlo ya
+    if (window.loadSidebarReembolsos) window.loadSidebarReembolsos();
     // Actualizar automáticamente el P.UNIT de las agencias y LOGÍSTICA en la tabla
     const items = document.querySelectorAll("tr[data-id]");
     items.forEach(row => {
@@ -18505,7 +18507,12 @@ async function fetchReembolsosFiltered() {
     const page    = data.page   || 1;
     const pages   = data.pages  || 1;
 
-    if (counter) counter.textContent = total ? `Mostrando ${(page-1)*50+1}–${Math.min(page*50, total)} de ${total} reembolsos` : "";
+    if (counter) {
+      const f2 = n => (parseFloat(n)||0).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      counter.textContent = total
+        ? `Mostrando ${(page-1)*50+1}–${Math.min(page*50, total)} de ${total} reembolsos · Importe ${f2(data.total_amount)} € − comisión COD ${f2(data.total_comision)} € = neto ${f2(data.total_neto ?? data.total_amount)} €`
+        : "";
+    }
 
     if (!orders.length) {
       if (body) body.innerHTML = `<div class="muted" style="padding:16px;">No hay reembolsos pendientes</div>`;
@@ -18525,7 +18532,7 @@ async function fetchReembolsosFiltered() {
           <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${o.tracking_number ? `<a href="${trackingUrl(o)}" target="_blank" style="color:#22c55e;text-decoration:none;font-weight:500;font-size:12px;" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">${escapeHtml(o.tracking_number)}</a>` : "-"}</div>
           <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${o.created_at ? new Date(o.created_at).toLocaleString("es-ES", { timeZone: "Europe/Madrid", day:"2-digit", month:"2-digit", year:"numeric" }) : "-"}</div>
           <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">${escapeHtml(o.customer_name || "-")}</div>
-          <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${o.total_price || 0} ${escapeHtml(o.currency || "")}</div>
+          <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="Comisión COD: ${o.comision ?? 0} € · Neto: ${o.neto ?? o.total_price} €">${o.total_price || 0} ${escapeHtml(o.currency || "")}${o.comision ? `<div style="font-size:10.5px;color:#6b6b6b;">neto ${o.neto} €</div>` : ""}</div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             ${estadoPago === "cobrado"
               ? `<span style="display:inline-flex;align-items:center;gap:5px;padding:4px 12px;background:rgba(34,197,94,.12);border:1px solid #86efac;border-radius:999px;font-size:12px;font-weight:600;color:#22c55e;">✅ Pagado</span>
@@ -18699,7 +18706,12 @@ async function loadSidebarReembolsos() {
     const countEl = document.getElementById("sidebar-ree-count");
     const totalEl = document.getElementById("sidebar-ree-total");
     if (countEl) countEl.textContent = reeData.total || 0;
-    if (totalEl) totalEl.textContent = parseFloat(reeData.total_amount || 0).toFixed(2) + " €";
+    // Neto: lo que pagará la agencia, ya descontada su comisión COD (Gastos fijos)
+    if (totalEl) {
+      const neto = reeData.total_neto != null ? reeData.total_neto : reeData.total_amount;
+      totalEl.textContent = parseFloat(neto || 0).toFixed(2) + " €";
+      totalEl.title = `Importe pedidos: ${parseFloat(reeData.total_amount || 0).toFixed(2)} € − comisión COD ${parseFloat(reeData.total_comision || 0).toFixed(2)} € = ${parseFloat(neto || 0).toFixed(2)} €`;
+    }
   } catch(e) {
     console.error("Error sidebar reembolsos:", e);
   }

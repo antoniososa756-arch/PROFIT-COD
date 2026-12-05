@@ -339,7 +339,8 @@ router.get("/reembolsos", auth, async (req, res) => {
     const where = conditions.join(" AND ");
     const baseQuery = `FROM orders o LEFT JOIN shops s ON s.id = o.shop_id ${estadoJoin} WHERE ${where}`;
 
-    const [countRow, rows] = await Promise.all([
+    const { comisionesUsuario, reglaAgencia, comisionPedido } = require("../utils/comision-cod");
+    const [countRow, rows, porAgencia, cfgCom] = await Promise.all([
       db.get(`SELECT COUNT(*) as total, COALESCE(SUM(o.total_price),0) as total_amount ${baseQuery}`, params),
       db.all(
         `SELECT o.id, o.order_number, o.created_at, o.tracking_number,
@@ -350,11 +351,30 @@ router.get("/reembolsos", auth, async (req, res) => {
          ORDER BY o.created_at DESC
          LIMIT $${i} OFFSET $${i+1}`,
         [...params, limit, offset]
-      )
+      ),
+      // Totales por agencia para la comisión COD de cada una
+      db.all(`SELECT COALESCE(o.carrier, 'mrw') AS carrier, COUNT(*)::int AS n, COALESCE(SUM(o.total_price),0) AS importe ${baseQuery} GROUP BY 1`, params),
+      comisionesUsuario(db, userId),
     ]);
 
     const total = parseInt(countRow?.total || 0);
-    res.json({ orders: rows || [], total, total_amount: parseFloat(countRow?.total_amount || 0), page, pages: Math.ceil(total/limit) });
+    const totalAmount = parseFloat(countRow?.total_amount || 0);
+    // Comisión COD (la de la agencia de cada pedido): importe neto que paga la agencia
+    let totalComision = 0;
+    for (const g of porAgencia || []) {
+      const r = reglaAgencia(cfgCom, g.carrier);
+      totalComision += r.fijo * g.n + (parseFloat(g.importe) || 0) * r.pct / 100;
+    }
+    totalComision = Math.round(totalComision * 100) / 100;
+    const orders = (rows || []).map(o => {
+      const comision = Math.round(comisionPedido(cfgCom, o.carrier, o.total_price) * 100) / 100;
+      return { ...o, comision, neto: Math.round(((parseFloat(o.total_price) || 0) - comision) * 100) / 100 };
+    });
+    res.json({
+      orders, total, total_amount: totalAmount,
+      total_comision: totalComision, total_neto: Math.round((totalAmount - totalComision) * 100) / 100,
+      page, pages: Math.ceil(total/limit),
+    });
   } catch(e) { console.error(e); res.status(500).json({ error: "Error" }); }
 });
 
