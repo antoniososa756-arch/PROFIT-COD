@@ -5398,7 +5398,7 @@ if (id === "pedidos") {
             <div>Fecha de creación</div>
             <div>Nº seguimiento</div>
             <div>Estado logístico</div>
-            <div>Último estado MRW</div>
+            <div>Último estado agencia de envío</div>
             <div>Nombre del cliente</div>
             <div>Costo</div>
           </div>
