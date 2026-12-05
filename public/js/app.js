@@ -4351,7 +4351,28 @@ if (id === "tiendas") {
 
   // ── Tarjetas de integración (mismo estilo que las de tiendas) ──
   // Logos en public/img/logos (iconos oficiales de cada web).
-  const INTEG_LOGOS = { mrw: "/img/logos/mrw.png", ctt: "/img/logos/ctt.jpg", gmail: "/img/logos/gmail.png", titan: "/img/logos/titan.png" };
+  const INTEG_LOGOS = { mrw: "/img/logos/mrw.png", ctt: "/img/logos/ctt.jpg", gmail: "/img/logos/gmail.png", titan: "/img/logos/titan.png", cex: "/img/logos/correosexpress.svg" };
+  // Tarjeta de una integración que aún no está disponible (Correos Express)
+  function integCardProximamente({ logo, badge, name, sub, texto }) {
+    return `
+    <div class="store-card" style="opacity:.75;">
+      <div class="store-header"><div class="integ-badge">${badge}</div></div>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
+        <div class="integ-logo"><img src="${logo}" alt=""></div>
+        <div style="min-width:0;">
+          <div class="store-name" style="margin:0;">${name}</div>
+          <div class="muted" style="font-size:11px;margin-top:2px;">${sub}</div>
+        </div>
+      </div>
+      <div class="store-meta">
+        <div>Estado: <span style="display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(124,58,237,.1);color:#7c3aed;border:1px solid rgba(124,58,237,.3);">Próximamente</span></div>
+        <div class="sync">${texto}</div>
+      </div>
+      <div class="store-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn-secondary" disabled style="cursor:not-allowed;opacity:.7;">🕒 Próximamente</button>
+      </div>
+    </div>`;
+  }
   function logoProveedorCorreo(host) {
     if (!host) return null;
     if (host.includes("gmail")) return INTEG_LOGOS.gmail;
@@ -4432,6 +4453,10 @@ if (id === "tiendas") {
           : ["Conecta tus credenciales de CTT"],
         actions: `<button class="btn-primary" onclick="gestionarAgencia('ctt')">⚙ ${ctt.integrated ? "Gestionar" : "Conectar"}</button>`
           + (ctt.integrated ? `<button class="btn-secondary" onclick="if(confirm('¿Eliminar la integración de CTT?')){desintegrarCTT();setTimeout(()=>switchIntegracionesTab('agencia'),500);}">Desconectar</button>` : ""),
+      }) +
+      integCardProximamente({
+        logo: INTEG_LOGOS.cex, badge: "Agencia de envío", name: "Correos Express", sub: "correosexpress.com",
+        texto: "Sincronización de estados de envío en preparación",
       });
   }
   window.gestionarAgencia = function(ag) {
@@ -4528,6 +4553,10 @@ if (id === "tiendas") {
           ? [`Correo: <b>${escapeHtml(imCtt.email || "")}</b>`, ultima(imCtt)]
           : ["Titan, Gmail, Outlook…"],
         actions: `<button class="btn-primary" onclick="gestionarReembolsos('ctt')">⚙ ${imCtt.connected ? "Gestionar" : "Conectar correo"}</button>` + (imCtt.connected ? btnSync("ctt") : ""),
+      }) +
+      integCardProximamente({
+        logo: INTEG_LOGOS.cex, badge: "Correo de reembolsos", name: "Reembolsos Correos Express", sub: "Liquidaciones de reembolso",
+        texto: "Importación de reembolsos en preparación",
       });
     window.__reeConectados = { gmail: !!gm.connected, mrw: !!imMrw.connected, ctt: !!imCtt.connected };
   }
