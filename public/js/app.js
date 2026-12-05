@@ -4353,7 +4353,7 @@ if (id === "tiendas") {
   // Logos en public/img/logos (iconos oficiales de cada web).
   const INTEG_LOGOS = { mrw: "/img/logos/mrw.png", ctt: "/img/logos/ctt.jpg", gmail: "/img/logos/gmail.png", titan: "/img/logos/titan.png", cex: "/img/logos/correos-express.svg" };
   // Tarjeta de una integración que aún no está disponible (Correos Express)
-  function integCardProximamente({ logo, badge, name, sub, texto }) {
+  function integCardProximamente({ logo, badge, name, sub, texto, extra }) {
     return `
     <div class="store-card" style="opacity:.75;">
       <div class="store-header"><div class="integ-badge">${badge}</div></div>
@@ -4370,9 +4370,37 @@ if (id === "tiendas") {
       </div>
       <div class="store-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn-secondary" disabled style="cursor:not-allowed;opacity:.7;">🕒 Próximamente</button>
+        ${extra || ""}
       </div>
     </div>`;
   }
+  // Diagnóstico de Correos Express (solo admin): estados de los envíos CEX de
+  // una cuenta según la API de Correos, para preparar la sincronización.
+  window.cexDiagnostico = async function() {
+    const email = prompt("Email de la cuenta a revisar:", "adminmuma@gmail.com");
+    if (!email) return;
+    document.getElementById("cex-diag")?.remove();
+    const m = document.createElement("div");
+    m.id = "cex-diag";
+    m.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;";
+    m.innerHTML = `<div style="background:var(--card,#fff);color:var(--text,#111);border-radius:12px;width:820px;max-width:100%;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid var(--border,#e5e7eb);">
+        <b>Diagnóstico Correos Express · ${escapeHtml(email)}</b>
+        <span><button id="cex-diag-copy" class="btn-secondary" disabled>Copiar</button> <button class="btn-secondary" onclick="document.getElementById('cex-diag').remove()">Cerrar</button></span>
+      </div>
+      <pre id="cex-diag-out" style="margin:0;padding:14px 18px;overflow:auto;font-size:11.5px;white-space:pre-wrap;">⏳ Consultando envíos en Correos… (puede tardar 1 minuto)</pre>
+    </div>`;
+    document.body.appendChild(m);
+    const out = document.getElementById("cex-diag-out");
+    try {
+      const r = await fetch(`${API_BASE}/api/admin/cex-diagnostico?email=${encodeURIComponent(email.trim())}`, { headers: { Authorization: "Bearer " + getActiveToken() } });
+      const d = await r.json();
+      out.textContent = JSON.stringify(d, null, 2);
+      const b = document.getElementById("cex-diag-copy");
+      b.disabled = false;
+      b.onclick = () => { navigator.clipboard.writeText(out.textContent).then(() => { b.textContent = "✓ Copiado"; }); };
+    } catch (e) { out.textContent = "Error: " + e.message; }
+  };
   function logoProveedorCorreo(host) {
     if (!host) return null;
     if (host.includes("gmail")) return INTEG_LOGOS.gmail;
@@ -4457,6 +4485,7 @@ if (id === "tiendas") {
       integCardProximamente({
         logo: INTEG_LOGOS.cex, badge: "Agencia de envío", name: "Correos Express", sub: "correosexpress.com",
         texto: "Sincronización de estados de envío en preparación",
+        extra: currentUser?.role === "Administrador" ? `<button class="btn-secondary" onclick="cexDiagnostico()">🔎 Diagnóstico</button>` : "",
       });
   }
   window.gestionarAgencia = function(ag) {

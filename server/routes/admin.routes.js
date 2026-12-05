@@ -10,6 +10,76 @@ function admin(req, res, next) {
   next();
 }
 
+// GET /api/admin/cex-diagnostico?email=... — envíos de Correos Express de una
+// cuenta y sus estados en la API pública de Correos (la que usa la web de
+// correosexpress.es). Para preparar la sincronización: qué fases y textos
+// salen, con ejemplos, y cómo vienen marcados desde Shopify.
+router.get("/cex-diagnostico", auth, admin, async (req, res) => {
+  try {
+    const email = String(req.query.email || "").trim().toLowerCase();
+    const u = await db.get("SELECT id, email FROM users WHERE lower(email) = $1", [email]);
+    if (!u) return res.status(404).json({ error: "Cuenta no encontrada" });
+    const rows = await db.all(
+      `SELECT o.id, o.order_number, btrim(o.tracking_number) AS trk, o.carrier, o.fulfillment_status, o.created_at, o.mrw_rejected,
+              lower(COALESCE(substring(o.raw_json from '"tracking_company":"([^"]*)"'), '')) AS tc,
+              COALESCE(substring(o.raw_json from '"tracking_url":"([^"]*)"'), '') AS turl
+         FROM orders o
+        WHERE (o.shop_id IN (SELECT id FROM shops WHERE user_id = $1) OR (SELECT shop_domain FROM shops WHERE id = o.shop_id) IN (SELECT shop_domain FROM shops WHERE user_id = $1 AND status <> 'deleted'))
+          AND COALESCE(btrim(o.tracking_number), '') <> ''
+          AND (o.created_at::timestamptz) > now() - interval '120 days'
+        ORDER BY o.created_at DESC`,
+      [u.id]
+    );
+    // Resumen de cómo vienen los seguimientos de la cuenta
+    const formato = t => /^[0-9]+$/.test(t) ? `${t.length} dígitos` : /^[0-9A-Za-z]+$/.test(t) ? `${t.length} alfanum.` : "otro";
+    const resumen = {};
+    for (const r of rows) {
+      const k = `${r.tc || "(sin agencia en Shopify)"} | ${formato(r.trk)} | carrier=${r.carrier || "NULL"}`;
+      resumen[k] = (resumen[k] || 0) + 1;
+    }
+    // Candidatos de Correos Express: marcados así en Shopify o 16 dígitos sin agencia CTT/MRW
+    const cands = rows.filter(r => /correos|cex/.test(r.tc + " " + r.turl.toLowerCase()) || (/^[0-9]{16}$/.test(r.trk) && !/ctt|mrw/.test(r.tc)));
+    // Muestra repartida por estado ProfitCOD (máx. 70 consultas)
+    const porEstado = {};
+    for (const r of cands) (porEstado[r.fulfillment_status || "?"] ||= []).push(r);
+    const muestra = [];
+    while (muestra.length < 70 && Object.values(porEstado).some(a => a.length)) {
+      for (const a of Object.values(porEstado)) if (a.length && muestra.length < 70) muestra.push(a.shift());
+    }
+    const estados = {}; // fase|texto -> { n, ejemplos }
+    const errores = [];
+    let i = 0;
+    async function worker() {
+      while (i < muestra.length) {
+        const r = muestra[i++];
+        try {
+          const resp = await fetch(`https://api1.correos.es/digital-services/searchengines/api/v1/envios?text=${encodeURIComponent(r.trk)}&language=ES`, { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" } });
+          const j = await resp.json();
+          const ev = j?.shipment?.[0]?.events || [];
+          if (!ev.length) { errores.push(`${r.trk}: sin eventos (${resp.status})`); continue; }
+          ev.forEach((e, idx) => {
+            const k = `fase ${e.phase}${e.desPhase ? " (" + e.desPhase + ")" : ""} · ${e.summaryText}`;
+            const x = (estados[k] ||= { n: 0, ultimo: 0, ejemplos: [], profitcod: {} });
+            x.n++;
+            if (idx === ev.length - 1) { x.ultimo++; x.profitcod[r.fulfillment_status] = (x.profitcod[r.fulfillment_status] || 0) + 1; }
+            if (x.ejemplos.length < 3 && !x.ejemplos.includes(r.trk)) x.ejemplos.push(r.trk);
+          });
+        } catch (e) { errores.push(`${r.trk}: ${e.message}`); }
+      }
+    }
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    res.json({
+      cuenta: u.email, pedidos_con_seguimiento_120d: rows.length, candidatos_cex: cands.length, consultados: muestra.length,
+      formatos: resumen,
+      estados_correos: Object.entries(estados).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => ({ estado: k, veces: v.n, como_ultimo: v.ultimo, estado_profitcod_actual: v.profitcod, ejemplos: v.ejemplos })),
+      errores: errores.slice(0, 15),
+    });
+  } catch (e) {
+    console.error("CEX diagnóstico:", e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.get("/users", auth, admin, async (req, res) => {
   try {
     const rows = await db.all("SELECT id, email, role, active, created_at, parent_user_id, permissions FROM users ORDER BY created_at DESC");
