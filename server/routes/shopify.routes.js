@@ -127,6 +127,24 @@ router.get("/callback", async (req, res) => {
   }
 });
 
+// POST /api/shopify/reactivar/:id — reactiva una tienda conectada con Client ID +
+// Client secret pidiendo un token nuevo a Shopify (sin pegar nada). Las
+// conectadas con Access Token antiguo responden necesitaToken.
+router.post("/reactivar/:id", auth, async (req, res) => {
+  try {
+    const { pedirTokenClientCredentials, asegurarColumnas } = require("../utils/shopify-token");
+    await asegurarColumnas(db);
+    const t = await db.get("SELECT id, shop_domain, client_id, app_secret FROM shops WHERE id = $1 AND user_id = $2", [req.params.id, req.user.id]);
+    if (!t) return res.status(404).json({ error: "Tienda no encontrada" });
+    if (!t.client_id) return res.status(400).json({ necesitaToken: true });
+    const tk = await pedirTokenClientCredentials(t.shop_domain, t.client_id, t.app_secret);
+    await db.run(`UPDATE shops SET access_token = $1, token_expires_at = $2, status = 'active', last_sync = now()::text WHERE id = $3`, [tk.accessToken, tk.expiresAt, t.id]);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(401).json({ error: e.message });
+  }
+});
+
 router.post("/connect-token", auth, async (req, res) => {
   let { shop, accessToken, appSecret, clientId, clientSecret } = req.body;
   const userId = req.user.id;

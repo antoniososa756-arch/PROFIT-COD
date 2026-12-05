@@ -4281,10 +4281,6 @@ if (id === "tiendas") {
       content.innerHTML = `
         <div class="card">
           <div style="display:flex; justify-content:flex-end; gap:10px; margin-bottom:20px;">
-            <button onclick="window.open('/shopify-token','_blank')" style="display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 26px;border-radius:999px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;background:#2563eb;color:#fff;border:none;transition:opacity .15s;" onmouseover="this.style.opacity='.85'" onmouseout="this.style.opacity='1'">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
-              Extraer Token
-            </button>
             <button class="btn-primary" onclick="openShopifyConnect()" style="display:inline-flex;align-items:center;gap:8px;">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
               Conectar tienda Shopify
@@ -4293,11 +4289,11 @@ if (id === "tiendas") {
           <details style="background:var(--input);border:1px solid var(--border);border-radius:12px;margin-bottom:20px;overflow:hidden;">
             <summary style="display:flex;align-items:center;gap:8px;padding:14px 18px;cursor:pointer;list-style:none;user-select:none;">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-              <span style="font-size:13px;font-weight:700;color:var(--text);flex:1;">¿Cómo configurar tu app en Shopify para obtener el Token?</span>
+              <span style="font-size:13px;font-weight:700;color:var(--text);flex:1;">¿Cómo crear tu app en Shopify para conectar la tienda?</span>
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transition:transform .2s;" class="chevron-token"><polyline points="6 9 12 15 18 9"/></svg>
             </summary>
             <div style="padding:0 18px 18px;font-size:13px;color:var(--muted);line-height:1.8;">
-              <p style="margin-bottom:12px;">Accede a <a href="https://dev.shopify.com/dashboard/" target="_blank" style="color:#2563eb;font-weight:600;text-decoration:none;">dev.shopify.com</a>, inicia sesión y crea una nueva app o selecciona la existente. Luego rellena cada campo así:</p>
+              <p style="margin-bottom:12px;"><strong style="color:var(--text);">1.</strong> Accede a <a href="https://dev.shopify.com/dashboard/" target="_blank" style="color:#2563eb;font-weight:600;text-decoration:none;">dev.shopify.com</a> con la <strong style="color:var(--text);">misma cuenta / organización de tu tienda</strong>, crea una nueva app (o selecciona la existente) y crea una versión rellenando cada campo así:</p>
               <div style="display:flex;flex-direction:column;gap:8px;">
                 <div style="background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 14px;">
                   <span style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;">Nombre de la app</span>
@@ -4309,10 +4305,6 @@ if (id === "tiendas") {
                   ${puedeVerLeads() ? `<p style="margin-top:6px;color:var(--muted);font-size:12px;">El último permiso (<code style="background:var(--input);padding:1px 4px;border-radius:4px;">write_script_tags</code>) es opcional, solo hace falta si quieres usar "Leads COD" para ver en vivo quién está llenando el formulario de pago contra reembolso.</p>` : ""}
                 </div>
                 <div style="background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 14px;">
-                  <span style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;">URLs de redireccionamiento</span>
-                  <p style="margin-top:3px;color:var(--text);word-break:break-all;"><code style="background:var(--input);padding:1px 6px;border-radius:4px;font-size:12px;">https://profitcod.com/api/shopify/token-extract/callback</code></p>
-                </div>
-                <div style="background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 14px;">
                   <span style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;">URL de la app</span>
                   <p style="margin-top:3px;color:var(--text);"><code style="background:var(--input);padding:1px 6px;border-radius:4px;font-size:12px;">https://profitcod.com</code></p>
                 </div>
@@ -4321,7 +4313,9 @@ if (id === "tiendas") {
                   <p style="margin-top:3px;color:var(--text);"><code style="background:var(--input);padding:1px 6px;border-radius:4px;font-size:12px;">https://profitcod.com</code></p>
                 </div>
               </div>
-              <p style="margin-top:12px;">Una vez guardado, copia el <strong style="color:var(--text);">API Key</strong> y el <strong style="color:var(--text);">API Secret</strong> de tu app y úsalos en el botón <strong style="color:var(--text);">Extraer Token</strong>.</p>
+              <p style="margin-top:12px;"><strong style="color:var(--text);">2.</strong> Publica la versión (<em>Release</em>) e <strong style="color:var(--text);">instala la app en tu tienda</strong> desde el Dev Dashboard.</p>
+              <p style="margin-top:4px;"><strong style="color:var(--text);">3.</strong> En la app → <em>Configuración (Settings)</em>, copia el <strong style="color:var(--text);">Client ID</strong> y el <strong style="color:var(--text);">Client secret</strong> y pégalos en <strong style="color:var(--text);">Conectar tienda Shopify</strong>.</p>
+              <p style="margin-top:4px;">No hace falta copiar ningún token: ProfitCOD lo pide a Shopify y lo renueva solo.</p>
             </div>
           </details>
           <div id="storesGrid" class="stores-grid"></div>
@@ -17881,9 +17875,26 @@ async function deleteStore(storeId) {
 window.openStoreMenu = openStoreMenu;
 window.deleteStore = deleteStore;
 
-function openReactivateModal(domain, storeId) {
+async function openReactivateModal(domain, storeId) {
   window.__reactivateShopDomain = domain;
   window.__reactivateShopId = storeId;
+
+  // Tiendas conectadas con Client ID + Client secret: ProfitCOD pide el token
+  // nuevo él solo, sin pegar nada. Solo las antiguas (Access Token) piden token.
+  try {
+    const r = await fetch(`${API_BASE}/api/shopify/reactivar/${storeId}`, { method: "POST", headers: { Authorization: "Bearer " + getActiveToken() } });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) {
+      showToast("✅ Tienda reconectada", domain, "#22c55e");
+      invalidateCache("stores");
+      setSection("tiendas");
+      return;
+    }
+    if (!d.necesitaToken) {
+      alert((d.error || "No se pudo reconectar la tienda") + "\n\nSi cambiaste el Client secret de la app, vuelve a conectarla con «Conectar tienda Shopify».");
+      return;
+    }
+  } catch {}
 
   const modal = document.createElement("div");
   modal.className = "modal-bg";
