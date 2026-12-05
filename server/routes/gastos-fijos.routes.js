@@ -10,6 +10,17 @@ async function ensureBaseRows(userId) {
     await db.run("INSERT INTO gastos_fijos (user_id, nombre, precio_unit, fijo, orden) VALUES (?, 'MRW', 0, 1, 0)", [userId]);
   if (!nombres.includes("LOGÍSTICA"))
     await db.run("INSERT INTO gastos_fijos (user_id, nombre, precio_unit, fijo, orden) VALUES (?, 'LOGÍSTICA', 0, 1, 1)", [userId]);
+  // Una fila fija por cada otra agencia conectada (CTT, CEX...): su factura del
+  // mes se reparte solo entre los envíos de esa agencia (Gastos por tienda).
+  // Si ya hay una fila con ese nombre (aunque sea editable) no se duplica.
+  try {
+    const { agenciasConectadas } = require("../utils/carrier");
+    const todas = (await db.all("SELECT upper(btrim(nombre)) AS n FROM gastos_fijos WHERE user_id = ?", [userId])).map(r => r.n);
+    for (const a of await agenciasConectadas(db, userId)) {
+      if (!a.conectada || a.id === "mrw" || todas.includes(a.nombre.toUpperCase())) continue;
+      await db.run("INSERT INTO gastos_fijos (user_id, nombre, precio_unit, fijo, orden) VALUES (?, ?, 0, 1, 0)", [userId, a.nombre]);
+    }
+  } catch (e) { console.warn("Filas de agencia en gastos fijos:", e.message); }
 
   // Contar solo las filas vacías editables (fijo=0 y nombre vacío)
   const vacias = await db.all("SELECT id FROM gastos_fijos WHERE user_id = ? AND fijo = 0 AND (nombre IS NULL OR nombre = '')", [userId]);

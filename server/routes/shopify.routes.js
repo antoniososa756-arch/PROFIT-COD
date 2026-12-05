@@ -909,27 +909,40 @@ router.post("/informes-ingresos", auth, async (req, res) => {
 router.get("/precios-globales", auth, async (req, res) => {
   try {
     const row = await db.get("SELECT * FROM gastos_fijos_precios_globales WHERE user_id = $1", [req.user.id]);
-    let precios_agencia = {};
+    let precios_agencia = {}, comisiones_agencia = {};
     try { precios_agencia = row?.precios_agencia ? JSON.parse(row.precios_agencia) : {}; } catch (e) {}
-    res.json({ ...(row || { precio_mrw: 0, precio_logistica: 0 }), precios_agencia });
+    try { comisiones_agencia = row?.comisiones_agencia ? JSON.parse(row.comisiones_agencia) : {}; } catch (e) {}
+    res.json({ ...(row || { precio_mrw: 0, precio_logistica: 0 }), precios_agencia, comisiones_agencia });
   } catch(e) { res.status(500).json({ error: "Error" }); }
 });
 
 router.post("/precios-globales", auth, async (req, res) => {
-  const { precio_mrw, precio_logistica, precios_agencia } = req.body;
-  // precios_agencia es opcional: si no viene, se conservan los guardados.
+  const { precio_mrw, precio_logistica, precios_agencia, comisiones_agencia } = req.body;
+  // precios_agencia y comisiones_agencia son opcionales: si no vienen, se
+  // conservan los guardados.
   let pa = null;
   if (precios_agencia && typeof precios_agencia === "object") {
     pa = {};
     for (const [k, v] of Object.entries(precios_agencia)) if (/^[a-z0-9_]{1,20}$/.test(k)) pa[k] = parseFloat(v) || 0;
   }
+  // Comisión de cobro contra reembolso por agencia: { mrw: { fijo: €/pedido, pct: % del importe } }
+  let ca = null;
+  if (comisiones_agencia && typeof comisiones_agencia === "object") {
+    ca = {};
+    for (const [k, v] of Object.entries(comisiones_agencia)) {
+      if (!/^[a-z0-9_]{1,20}$/.test(k) || !v || typeof v !== "object") continue;
+      ca[k] = { fijo: Math.max(0, parseFloat(v.fijo) || 0), pct: Math.min(100, Math.max(0, parseFloat(v.pct) || 0)) };
+    }
+  }
   try {
+    await db.run(`ALTER TABLE gastos_fijos_precios_globales ADD COLUMN IF NOT EXISTS comisiones_agencia TEXT`).catch(() => {});
     await db.run(
-      `INSERT INTO gastos_fijos_precios_globales (user_id, precio_mrw, precio_logistica, precios_agencia)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO gastos_fijos_precios_globales (user_id, precio_mrw, precio_logistica, precios_agencia, comisiones_agencia)
+       VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT(user_id) DO UPDATE SET precio_mrw=EXCLUDED.precio_mrw, precio_logistica=EXCLUDED.precio_logistica,
-         precios_agencia=COALESCE(EXCLUDED.precios_agencia, gastos_fijos_precios_globales.precios_agencia)`,
-      [req.user.id, parseFloat(precio_mrw)||0, parseFloat(precio_logistica)||0, pa ? JSON.stringify(pa) : null]
+         precios_agencia=COALESCE(EXCLUDED.precios_agencia, gastos_fijos_precios_globales.precios_agencia),
+         comisiones_agencia=COALESCE(EXCLUDED.comisiones_agencia, gastos_fijos_precios_globales.comisiones_agencia)`,
+      [req.user.id, parseFloat(precio_mrw)||0, parseFloat(precio_logistica)||0, pa ? JSON.stringify(pa) : null, ca ? JSON.stringify(ca) : null]
     );
     res.json({ ok: true });
   } catch(e) { res.status(500).json({ error: "Error" }); }

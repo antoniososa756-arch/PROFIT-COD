@@ -261,6 +261,8 @@ await pool.query(`
   // Precio por envío del resto de agencias, JSON { ctt: 3.9, ... } (MRW sigue
   // en precio_mrw por compatibilidad).
   await pool.query(`ALTER TABLE gastos_fijos_precios_globales ADD COLUMN IF NOT EXISTS precios_agencia TEXT`).catch(() => {});
+  // Comisión COD por agencia (JSON { id: { fijo, pct } }), ver precios-globales
+  await pool.query(`ALTER TABLE gastos_fijos_precios_globales ADD COLUMN IF NOT EXISTS comisiones_agencia TEXT`).catch(() => {});
 
 await pool.query(`
     CREATE TABLE IF NOT EXISTS informes_ingresos_manuales (

@@ -6092,7 +6092,7 @@ if (id === "ayuda") {
         </div>
         <div class="hc-acc-body">
           <ul>
-            <li><strong>COD (contra reembolso):</strong> importe de pedidos entregados − 0,67€ por pedido (comisión MRW).</li>
+            <li><strong>COD (contra reembolso):</strong> importe de pedidos entregados − la comisión COD de la agencia de cada pedido (€ por pedido y/o % del importe, en Gastos fijos; sin configurar, 0,67€ por pedido).</li>
             <li><strong>Tarjeta / Online:</strong> importe de pedidos pagados online − 4% de comisión bancaria.</li>
             <li><strong>Ingresos extra:</strong> cantidades manuales que puedes añadir (ej. ventas fuera de Shopify).</li>
           </ul>
@@ -10299,7 +10299,6 @@ async function loadMetricasBalance(dateFrom, dateTo) {
   window.__showLoadingBar?.("Cargando balance...");
 
   const fmt = n => (parseFloat(n)||0).toLocaleString("es-ES", { minimumFractionDigits:2, maximumFractionDigits:2 });
-  const MRW_COMISION = 0.67;
   const TARJETA_PCT  = 0.04;
 
   let stores = [], orders = [], manuales = [];
@@ -10347,6 +10346,7 @@ async function loadMetricasBalance(dateFrom, dateTo) {
   if (mesesRango.length === 0) mesesRango.push(mesFrom);
 
   // Gastos fijos, varios, extras, nómina, IVA, stock, variantes — TODO EN PARALELO CON CACHÉ
+  await getAgenciasConectadas(); // nombres de agencia para esFilaEnvio (filas CTT, CEX...)
   let totalOtrosFijos = 0;
   let gastosVarios = {};
   const token2 = getActiveToken();
@@ -10355,7 +10355,7 @@ async function loadMetricasBalance(dateFrom, dateTo) {
     try {
       const gf = await cachedFetch(`${API_BASE}/api/gastos-fijos?mes=${mes}`, { headers: h2 });
       if (Array.isArray(gf)) {
-        totalOtrosFijos += gf.filter(g=>!["MRW","LOGÍSTICA"].includes(g.nombre)).reduce((s,g)=>s+(parseFloat(g.valor)||0),0);
+        totalOtrosFijos += gf.filter(g=>!esFilaEnvio(g)).reduce((s,g)=>s+(parseFloat(g.valor)||0),0);
       }
     } catch {}
     try {
@@ -10447,7 +10447,9 @@ async function loadMetricasBalance(dateFrom, dateTo) {
     const tPag = pedPag.reduce((s,o)=>s+(parseFloat(o.total_price)||0),0);
     const man1 = manuales.find(m=>m.shop_domain===store.domain&&m.columna===1)||{valor:0};
     const man2 = manuales.find(m=>m.shop_domain===store.domain&&m.columna===2)||{valor:0};
-    const totalIngreso = (tCOD - pedCOD.length*MRW_COMISION) + (tPag - tPag*TARJETA_PCT) + (parseFloat(man1.valor)||0) + (parseFloat(man2.valor)||0);
+    // Comisión COD: la de la agencia de cada pedido (Gastos fijos)
+    const _com = comisionCODPorAgencia(pedCOD, preciosGlobales, _agsEnvio);
+    const totalIngreso = (tCOD - _com.total) + (tPag - tPag*TARJETA_PCT) + (parseFloat(man1.valor)||0) + (parseFloat(man2.valor)||0);
 
     const pedTienda = pedidosBase.filter(o => o.shop_domain === store.domain);
     let costoProductos = 0;
@@ -10467,9 +10469,9 @@ async function loadMetricasBalance(dateFrom, dateTo) {
     const extrasTotal = (gastosExtrasMetricas[store.domain]||[]).reduce((s,g)=>s+(parseFloat(g.valor)||0),0);
     const totalGasto = ads.meta + ads.tiktok + shopify + costoProductos + mrw + logistica + fijoXTienda + nominaXTienda + extrasTotal + ivaTotal;
     const resultado = totalIngreso - totalGasto;
-    return { 
+    return {
       domain: store.domain, name: store.shop_name||store.domain, totalIngreso, totalGasto, resultado, ivaTotal, ivaPorcentaje,
-      numCOD: pedCOD.length, brutoCOD: tCOD, descCOD: pedCOD.length*MRW_COMISION, netoCOD: tCOD - pedCOD.length*MRW_COMISION,
+      numCOD: pedCOD.length, brutoCOD: tCOD, descCOD: _com.total, netoCOD: tCOD - _com.total, comTexto: _com.texto,
       numTarjeta: pedPag.length, brutoTarjeta: tPag, descTarjeta: tPag*TARJETA_PCT, netoTarjeta: tPag - tPag*TARJETA_PCT,
       man1nom: man1.nombre||"", man1val: parseFloat(man1.valor)||0,
       man2nom: man2.nombre||"", man2val: parseFloat(man2.valor)||0,
@@ -10496,7 +10498,7 @@ async function loadMetricasBalance(dateFrom, dateTo) {
         <table style="width:100%;border-collapse:collapse;font-size:13px;">
           <tbody>
             <tr style="background:rgba(34,197,94,.08);"><td colspan="2" style="padding:8px 14px;border:1px solid #374151;font-weight:700;color:#22c55e;font-size:12px;text-transform:uppercase;letter-spacing:0.5px;">📥 Ingresos</td></tr>
-            <tr><td style="padding:8px 14px;border:1px solid #374151;color:#e3e3e3;font-weight:600;">COD<div style="font-size:10px;color:#a1a1a1;font-weight:400;">${d.numCOD} pedidos — ${fmt(d.brutoCOD)} € bruto</div><div style="font-size:10px;color:#dc2626;">Comisión MRW (${d.numCOD}×0.67€) = −${fmt(d.descCOD)}€</div></td><td style="padding:8px 14px;border:1px solid #374151;text-align:right;color:#e3e3e3;font-weight:600;">${fmt(d.netoCOD)} €</td></tr>
+            <tr><td style="padding:8px 14px;border:1px solid #374151;color:#e3e3e3;font-weight:600;">COD<div style="font-size:10px;color:#a1a1a1;font-weight:400;">${d.numCOD} pedidos — ${fmt(d.brutoCOD)} € bruto</div><div style="font-size:10px;color:#dc2626;">Comisión COD (${escapeHtml(d.comTexto || "")}) = −${fmt(d.descCOD)}€</div></td><td style="padding:8px 14px;border:1px solid #374151;text-align:right;color:#e3e3e3;font-weight:600;">${fmt(d.netoCOD)} €</td></tr>
             <tr style="background:#1f2937;"><td style="padding:8px 14px;border:1px solid #374151;color:#e3e3e3;font-weight:600;">TARJETA<div style="font-size:10px;color:#a1a1a1;font-weight:400;">${d.numTarjeta} pedidos — ${fmt(d.brutoTarjeta)} € bruto</div><div style="font-size:10px;color:#dc2626;">Comisión tarjeta (4%) = −${fmt(d.descTarjeta)}€</div></td><td style="padding:8px 14px;border:1px solid #374151;text-align:right;color:#e3e3e3;font-weight:600;">${fmt(d.netoTarjeta)} €</td></tr>
             ${d.man1val > 0 ? `<tr><td style="padding:8px 14px;border:1px solid #374151;color:#e3e3e3;font-weight:600;">${escapeHtml(d.man1nom||"Extra 1")}</td><td style="padding:8px 14px;border:1px solid #374151;text-align:right;">${fmt(d.man1val)} €</td></tr>` : ""}
             ${d.man2val > 0 ? `<tr style="background:#1f2937;"><td style="padding:8px 14px;border:1px solid #374151;color:#e3e3e3;font-weight:600;">${escapeHtml(d.man2nom||"Extra 2")}</td><td style="padding:8px 14px;border:1px solid #374151;text-align:right;">${fmt(d.man2val)} €</td></tr>` : ""}
@@ -10936,6 +10938,82 @@ function precioEnvioAgencia(precios, id) {
   return parseFloat((precios?.precios_agencia || {})[id]) || 0;
 }
 
+// Comisión de cobro contra reembolso de una agencia (Gastos fijos > Comisión
+// COD): € fijos por pedido + % del importe cobrado. Agencia sin configurar =
+// 0,67 €/pedido, lo que se aplicaba antes a todos los pedidos COD.
+const COMISION_COD_DEFECTO = 0.67;
+function comisionAgencia(precios, id) {
+  const c = (precios?.comisiones_agencia || {})[id];
+  if (!c) return { fijo: COMISION_COD_DEFECTO, pct: 0 };
+  return { fijo: parseFloat(c.fijo) || 0, pct: parseFloat(c.pct) || 0 };
+}
+
+// Comisión COD de una lista de pedidos COD entregados, cada uno con la de SU
+// agencia. Pedidos sin agencia detectada -> primera agencia conectada (o MRW),
+// igual que costeEnviosPorAgencia. Devuelve { total, detalle, texto }.
+function comisionCODPorAgencia(pedidos, precios, agencias) {
+  const porDefecto = agencias?.[0]?.id || "mrw";
+  const nombres = window.__agenciasNombres || {};
+  const grupos = {};
+  (pedidos || []).forEach(o => {
+    const id = carrierDePedido(o) || porDefecto;
+    const c = comisionAgencia(precios, id);
+    const g = grupos[id] || (grupos[id] = { id, nombre: nombres[id] || id.toUpperCase(), n: 0, importe: 0, total: 0, fijo: c.fijo, pct: c.pct });
+    const imp = parseFloat(o.total_price) || 0;
+    g.n++;
+    g.importe += imp;
+    g.total += c.fijo + imp * c.pct / 100;
+  });
+  const detalle = Object.values(grupos);
+  const f = n => (parseFloat(n)||0).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const regla = g => [g.fijo ? `${f(g.fijo)}€` : "", g.pct ? `${String(g.pct).replace(".", ",")}%` : ""].filter(Boolean).join(" + ") || "0€";
+  const texto = detalle.map(g => `${detalle.length > 1 ? g.nombre + " " : ""}${g.n}×${regla(g)}`).join(" · ");
+  return { total: detalle.reduce((s, g) => s + g.total, 0), detalle, texto: texto || "0 pedidos" };
+}
+
+// Filas de Gastos fijos que son de una agencia de envío (MRW, CTT, CEX...):
+// su "valor mes" es la factura real de esa agencia. Devuelve el id o null.
+// Necesita window.__agenciasNombres (getAgenciasConectadas) para las no-MRW.
+function idAgenciaDeFila(nombre) {
+  const n = String(nombre || "").trim().toUpperCase();
+  if (!n) return null;
+  if (n === "MRW") return "mrw";
+  for (const [id, nm] of Object.entries(window.__agenciasNombres || {})) if (String(nm).toUpperCase() === n) return id;
+  return null;
+}
+// Filas de envío (agencias + LOGÍSTICA): no se reparten a partes iguales
+// entre tiendas como el resto de gastos fijos, van por envíos.
+function esFilaEnvio(g) {
+  return String(g?.nombre || "").trim().toUpperCase() === "LOGÍSTICA" || idAgenciaDeFila(g?.nombre) != null;
+}
+
+// Coste de envíos de una tienda a partir de las FACTURAS de cada agencia
+// (valor mes de su fila en Gastos fijos): la factura de cada agencia se reparte
+// solo entre los envíos de esa agencia (los devueltos cuentan doble).
+function costeEnviosFacturas(gastosFijos, pedidosGlobales, pedidosTienda, agencias) {
+  const porDefecto = agencias?.[0]?.id || "mrw";
+  const facturas = {};
+  (gastosFijos || []).forEach(g => {
+    const id = idAgenciaDeFila(g.nombre);
+    if (id) facturas[id] = (facturas[id] || 0) + (parseFloat(g.valor) || 0);
+  });
+  const contar = lista => {
+    const c = {};
+    (lista || []).forEach(o => {
+      const id = carrierDePedido(o) || porDefecto;
+      c[id] = (c[id] || 0) + 1 + (o.fulfillment_status === "devuelto" ? 1 : 0);
+    });
+    return c;
+  };
+  const glob = contar(pedidosGlobales), tienda = contar(pedidosTienda);
+  const nombres = window.__agenciasNombres || {};
+  const detalle = Object.keys(facturas).map(id => {
+    const envGlob = glob[id] || 0, envTienda = tienda[id] || 0;
+    return { id, nombre: nombres[id] || id.toUpperCase(), factura: facturas[id], envGlob, envTienda, coste: envGlob > 0 ? facturas[id] / envGlob * envTienda : 0 };
+  });
+  return { total: detalle.reduce((s, d) => s + d.coste, 0), detalle };
+}
+
 // Coste de envíos de una lista de pedidos, cada uno al precio de su agencia
 // (los devueltos cuentan doble: ida y vuelta). Los pedidos aún sin agencia
 // detectada van a la primera agencia conectada (o MRW si no hay ninguna).
@@ -10970,7 +11048,6 @@ async function loadRentabilidadBalance(dateFrom, dateTo, shopsFiltro = []) {
   try { performance.setResourceTimingBufferSize(2000); } catch {}
 
   const fmt = n => (parseFloat(n)||0).toLocaleString("es-ES", { minimumFractionDigits:2, maximumFractionDigits:2 });
-  const MRW_COMISION = 0.67;
   const TARJETA_PCT  = 0.04;
 
   let stores = [], orders = [], manuales = [];
@@ -11061,6 +11138,7 @@ async function loadRentabilidadBalance(dateFrom, dateTo, shopsFiltro = []) {
   }
   if (mesesRango.length === 0) mesesRango.push(mesFrom);
 
+  await getAgenciasConectadas(); // nombres de agencia para esFilaEnvio (filas CTT, CEX...)
   let totalOtrosFijos = 0;
   let gastosVarios = {};
   const token2 = getActiveToken();
@@ -11069,7 +11147,7 @@ async function loadRentabilidadBalance(dateFrom, dateTo, shopsFiltro = []) {
     try {
       const gf = await cachedFetch(`${API_BASE}/api/gastos-fijos?mes=${mes}`, { headers: h2 });
       if (Array.isArray(gf)) {
-        totalOtrosFijos += gf.filter(g=>!["MRW","LOGÍSTICA"].includes(g.nombre)).reduce((s,g)=>s+(parseFloat(g.valor)||0),0);
+        totalOtrosFijos += gf.filter(g=>!esFilaEnvio(g)).reduce((s,g)=>s+(parseFloat(g.valor)||0),0);
       }
     } catch {}
     try {
@@ -11181,7 +11259,9 @@ async function loadRentabilidadBalance(dateFrom, dateTo, shopsFiltro = []) {
     const tPag = pedPag.reduce((s,o)=>s+(parseFloat(o.total_price)||0),0);
     const man1 = (!_porAgencia && manuales.find(m=>m.shop_domain===store.domain&&m.columna===1))||{valor:0};
     const man2 = (!_porAgencia && manuales.find(m=>m.shop_domain===store.domain&&m.columna===2))||{valor:0};
-    const totalIngreso = (tCOD - pedCOD.length*MRW_COMISION) + (tPag - tPag*TARJETA_PCT) + (parseFloat(man1.valor)||0) + (parseFloat(man2.valor)||0);
+    // Comisión COD: la de la agencia de cada pedido (Gastos fijos)
+    const _com = comisionCODPorAgencia(pedCOD, preciosGlobales, _agsEnvio);
+    const totalIngreso = (tCOD - _com.total) + (tPag - tPag*TARJETA_PCT) + (parseFloat(man1.valor)||0) + (parseFloat(man2.valor)||0);
 
     const pedTienda = pedidosBase.filter(o => o.shop_domain === store.domain);
     const ESTADOS_COSTO_PROD = ["enviado","en_transito","en_preparacion","franquicia","entregado","destruido"];
@@ -11243,7 +11323,7 @@ async function loadRentabilidadBalance(dateFrom, dateTo, shopsFiltro = []) {
     const facturacionBruta = facturacionPorTienda[store.domain] ?? pedTienda.reduce((s,o)=>s+(parseFloat(o.total_price)||0), 0);
     return {
       domain: store.domain, name: store.shop_name||store.domain, totalIngreso, totalGasto, resultado, ivaTotal, ivaPorcentaje, facturacionBruta,
-      numCOD: pedCOD.length, brutoCOD: tCOD, descCOD: pedCOD.length*MRW_COMISION, netoCOD: tCOD - pedCOD.length*MRW_COMISION,
+      numCOD: pedCOD.length, brutoCOD: tCOD, descCOD: _com.total, netoCOD: tCOD - _com.total, comTexto: _com.texto,
       numTarjeta: pedPag.length, brutoTarjeta: tPag, descTarjeta: tPag*TARJETA_PCT, netoTarjeta: tPag - tPag*TARJETA_PCT,
       man1nom: man1.nombre||"", man1val: parseFloat(man1.valor)||0,
       man2nom: man2.nombre||"", man2val: parseFloat(man2.valor)||0,
@@ -11276,7 +11356,7 @@ async function loadRentabilidadBalance(dateFrom, dateTo, shopsFiltro = []) {
       <table style="width:100%;border-collapse:collapse;">
         <tbody>
           <tr><td colspan="2" style="padding:5px 12px;font-size:10px;font-weight:700;color:#a1a1a1;text-transform:uppercase;letter-spacing:.6px;border-bottom:1px solid #f3f3f3;">Ingresos</td></tr>
-          ${tr('COD', `${d.numCOD} pedidos · ${fmt(d.brutoCOD)}€ bruto · <span style="color:#dc2626;">−${fmt(d.descCOD)}€ comisión</span>`, fmt(d.netoCOD)+' €', {valColor:'#374151'})}
+          ${tr('COD', `${d.numCOD} pedidos · ${fmt(d.brutoCOD)}€ bruto · <span style="color:#dc2626;" title="Comisión COD de cada agencia (Gastos fijos): ${escapeHtml(d.comTexto || "")}">−${fmt(d.descCOD)}€ comisión</span>`, fmt(d.netoCOD)+' €', {valColor:'#374151'})}
           ${tr('Tarjeta', `${d.numTarjeta} pedidos · ${fmt(d.brutoTarjeta)}€ bruto · <span style="color:#dc2626;">−${fmt(d.descTarjeta)}€ comisión</span>`, fmt(d.netoTarjeta)+' €', {valColor:'#374151'})}
           ${d.man1val > 0 ? tr(escapeHtml(d.man1nom||'Extra 1'), '', fmt(d.man1val)+' €') : ''}
           ${d.man2val > 0 ? tr(escapeHtml(d.man2nom||'Extra 2'), '', fmt(d.man2val)+' €') : ''}
@@ -12261,6 +12341,18 @@ async function loadGastosFijosData() {
     totalPedidos = statsGF.pedidos_activos || 0;
     devueltosMes = statsGF.devueltos || 0;
   } catch {}
+  // Envíos del mes de cada agencia (para el estimado de su fila: solo sus envíos)
+  const _agsGF = await getAgenciasConectadas();
+  const enviosAgencia = {};
+  try {
+    const monthStr = String(month).padStart(2, "0");
+    const mesFrom  = `${year}-${monthStr}-01`;
+    const mesTo    = `${year}-${monthStr}-${String(new Date(year, month, 0).getDate()).padStart(2,"0")}`;
+    await Promise.all((_agsGF.length ? _agsGF : [{ id: "mrw" }]).map(async a => {
+      const s = await fetch(`${API_BASE}/api/metrics/stats?from=${mesFrom}&to=${mesTo}&carrier=${a.id}`, { headers: { Authorization: "Bearer " + getActiveToken() } }).then(r => r.json());
+      enviosAgencia[a.id] = (s.pedidos_activos || 0) + (s.devueltos || 0); // +1 por cada devuelto
+    }));
+  } catch {}
 
   let items = [];
   try {
@@ -12307,7 +12399,9 @@ let preciosGlobales = { precio_mrw: 0, precio_logistica: 0 };
   // Precargar P.UNIT de MRW y LOGÍSTICA desde precios globales
   if (Array.isArray(items)) {
     items = items.map(item => {
-      if (item.nombre === "MRW") return { ...item, precio_unit: preciosGlobales.precio_mrw };
+      // Filas de agencia (MRW, CTT, CEX...): P. UNIT = su precio por envío
+      const _idAg = item.fijo ? idAgenciaDeFila(item.nombre) : null;
+      if (_idAg) return { ...item, precio_unit: precioEnvioAgencia(preciosGlobales, _idAg), _agencia: _idAg };
       if (item.nombre === "LOGÍSTICA") return { ...item, precio_unit: preciosGlobales.precio_logistica };
       return item;
     });
@@ -12348,7 +12442,10 @@ let preciosGlobales = { precio_mrw: 0, precio_logistica: 0 };
           ${items.map(item => {
             const esFijo = item.fijo===1||item.fijo===true;
             let estimado = null;
-            if (item.precio_unit != null && (item.nombre === "MRW" || item.nombre === "LOGÍSTICA")) {
+            if (item.precio_unit != null && item._agencia) {
+              // Agencia: solo sus envíos del mes (+1 por cada devuelto)
+              estimado = (enviosAgencia[item._agencia] || 0) * (parseFloat(item.precio_unit) || 0);
+            } else if (item.precio_unit != null && item.nombre === "LOGÍSTICA") {
               const totalEnvios = totalPedidos + devueltosMes; // +1 por cada devuelto
               estimado = totalEnvios * (parseFloat(item.precio_unit) || 0);
             }
@@ -12372,8 +12469,8 @@ let preciosGlobales = { precio_mrw: 0, precio_logistica: 0 };
               <td style="padding:7px 12px;border:1px solid #374151;">
                 ${esFijo
                   ? `<input type="number" min="0" step="0.01" value="${fmt(item.precio_unit)}"
-                      data-id="${item.id}" data-field="precio_unit" data-mes="${mes}"
-                      onchange="updateGastoFijoPrecio(this)"
+                      data-id="${item.id}" data-field="precio_unit" data-mes="${mes}" ${item._agencia ? `data-fila-agencia="${item._agencia}"` : ""}
+                      onchange="${item._agencia ? `sincronizarPrecioAgencia('${item._agencia}', this.value)` : "updateGastoFijoPrecio(this)"}"
                       onkeydown="if(event.key==='Enter'){event.preventDefault();this.dispatchEvent(new Event('change'));}"
                       style="${inp}text-align:right;">`
                   : `<span style="color:#d4d4d4;display:block;text-align:center;">—</span>`
@@ -12441,6 +12538,42 @@ let preciosGlobales = { precio_mrw: 0, precio_logistica: 0 };
     </div>
   `;
 
+  // Comisión de cobro contra reembolso por agencia: € por pedido y/o % del
+  // importe cobrado (se descuenta de los ingresos COD en Rentabilidad, Balance
+  // e Informes, cada pedido con la de su agencia).
+  const _filasComision = (_agsPrecio.length ? _agsPrecio : [{ id: "mrw", nombre: "MRW" }]).map(a => {
+    const c = comisionAgencia(preciosGlobales, a.id);
+    const campo = (tipo, val, step) => `
+              <input type="number" min="0" step="${step}" value="${tipo === "pct" ? (parseFloat(val)||0) : fmt(val)}"
+                data-com-agencia="${a.id}" data-com-tipo="${tipo}"
+                onchange="guardarPreciosGlobales()"
+                onkeydown="if(event.key==='Enter'){event.preventDefault();this.dispatchEvent(new Event('change'));}"
+                style="${inp}text-align:right;">`;
+    return `
+          <tr onmouseover="this.style.background='#fafafa'" onmouseout="this.style.background=''">
+            <td style="padding:10px 14px;border:1px solid #374151;font-weight:600;">${escapeHtml(a.nombre)}</td>
+            <td style="padding:10px 14px;border:1px solid #374151;">${campo("fijo", c.fijo, "0.01")}</td>
+            <td style="padding:10px 14px;border:1px solid #374151;">${campo("pct", c.pct, "0.1")}</td>
+          </tr>`;
+  }).join("");
+  const tablaComisionCOD = `
+    <div style="background:var(--card);border:1px solid #374151;border-radius:12px;overflow:hidden;margin-top:16px;">
+      <table class="rejilla" style="width:100%;border-collapse:collapse;font-size:13px;">
+        <thead>
+          <tr style="background:#1a1a1a;">
+            <th style="${thStyle}left;">COMISIÓN COD</th>
+            <th style="${thStyle}right;">€ / PEDIDO</th>
+            <th style="${thStyle}right;">% IMPORTE</th>
+          </tr>
+        </thead>
+        <tbody>${_filasComision}</tbody>
+      </table>
+      <div style="padding:9px 14px;font-size:11.5px;color:#6b6b6b;line-height:1.45;">
+        Lo que cobra cada agencia por pedido contra reembolso entregado. Se descuenta de los ingresos COD en Rentabilidad, Balance e Informes.
+      </div>
+    </div>
+  `;
+
   const monthNames = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
   const mesLabel = monthNames[parseInt(month)-1].toUpperCase() + " " + year;
 
@@ -12450,7 +12583,7 @@ let preciosGlobales = { precio_mrw: 0, precio_logistica: 0 };
     </div>
     <div style="display:grid;grid-template-columns:2fr 1fr;gap:24px;align-items:start;">
       <div>${tablaGF}</div>
-      <div>${tablaPreciosEnvio}</div>
+      <div>${tablaPreciosEnvio}${tablaComisionCOD}</div>
     </div>
   `;
   window.__hideLoadingBar?.();
@@ -12570,14 +12703,20 @@ async function guardarPreciosGlobales() {
   document.querySelectorAll("input[data-agencia]").forEach(el => {
     if (el.dataset.agencia !== "mrw") precios_agencia[el.dataset.agencia] = parseFloat(el.value) || 0;
   });
+  // Comisión COD por agencia (las agencias no visibles conservan lo guardado)
+  const comisiones_agencia = { ...(window.__preciosGF?.comisiones_agencia || {}) };
+  document.querySelectorAll("input[data-com-agencia]").forEach(el => {
+    const id = el.dataset.comAgencia;
+    comisiones_agencia[id] = { ...(comisiones_agencia[id] || comisionAgencia(window.__preciosGF, id)), [el.dataset.comTipo]: parseFloat(el.value) || 0 };
+  });
   try {
     await fetch(`${API_BASE}/api/shopify/precios-globales`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + getActiveToken() },
-      body: JSON.stringify({ precio_mrw: mrw, precio_logistica: log, precios_agencia })
+      body: JSON.stringify({ precio_mrw: mrw, precio_logistica: log, precios_agencia, comisiones_agencia })
     });
-    window.__preciosGF = { ...(window.__preciosGF || {}), precio_mrw: mrw, precio_logistica: log, precios_agencia };
-    // Actualizar automáticamente el P.UNIT de MRW y LOGÍSTICA en la tabla
+    window.__preciosGF = { ...(window.__preciosGF || {}), precio_mrw: mrw, precio_logistica: log, precios_agencia, comisiones_agencia };
+    // Actualizar automáticamente el P.UNIT de las agencias y LOGÍSTICA en la tabla
     const items = document.querySelectorAll("tr[data-id]");
     items.forEach(row => {
       const nameEl = row.querySelector("span");
@@ -12585,9 +12724,12 @@ async function guardarPreciosGlobales() {
       const nombre = nameEl.textContent.trim();
       const precioInput = row.querySelector("[data-field='precio_unit']");
       if (!precioInput) return;
-      if (nombre === "MRW") {
-        precioInput.value = mrw.toFixed(2);
-        precioInput.dispatchEvent(new Event("change"));
+      // Fila de agencia: mismo dato que el panel de la derecha (sin disparar
+      // change, que volvería a guardar aquí)
+      const idFila = precioInput.dataset.filaAgencia;
+      if (idFila) {
+        precioInput.value = precioEnvioAgencia({ precio_mrw: mrw, precios_agencia }, idFila).toFixed(2);
+        return;
       }
       if (nombre === "LOGÍSTICA") {
         precioInput.value = log.toFixed(2);
@@ -12599,6 +12741,16 @@ async function guardarPreciosGlobales() {
   } catch(e) { console.error(e); }
 }
 window.guardarPreciosGlobales = guardarPreciosGlobales;
+
+// P. UNIT de una fila de agencia en la tabla de gastos fijos: es el mismo
+// precio por envío del panel de la derecha, así que se guarda allí.
+function sincronizarPrecioAgencia(id, valor) {
+  const el = document.getElementById("precio-global-" + id);
+  if (!el) return;
+  el.value = (parseFloat(valor) || 0).toFixed(2);
+  guardarPreciosGlobales();
+}
+window.sincronizarPrecioAgencia = sincronizarPrecioAgencia;
 
 async function saveAdsSpend(input) {
   const date  = input.dataset.date;
@@ -12776,12 +12928,11 @@ async function loadGastosVarios(forzarMonth, forzarYear) {
     varData2 = Array.isArray(vr) ? vr : [];
   } catch {}
 
-  // Separar MRW/Logística del resto de fijos
-  const gastosMRW        = gastosFijos.filter(g => g.nombre === "MRW");
+  // Separar agencias de envío (MRW, CTT, CEX...) y Logística del resto de fijos
+  const _agsGV = await getAgenciasConectadas(); // también carga los nombres para esFilaEnvio
   const gastosLogistica  = gastosFijos.filter(g => g.nombre === "LOGÍSTICA");
-  const gastosOtrosFijos = gastosFijos.filter(g => !["MRW","LOGÍSTICA"].includes(g.nombre));
+  const gastosOtrosFijos = gastosFijos.filter(g => !esFilaEnvio(g));
 
-  const totalMRW        = gastosMRW.reduce((s,g) => s+(parseFloat(g.valor)||0), 0);
   const totalLogistica  = gastosLogistica.reduce((s,g) => s+(parseFloat(g.valor)||0), 0);
   const totalOtrosFijos = gastosOtrosFijos.reduce((s,g) => s+(parseFloat(g.valor)||0), 0);
   const fijoXTienda    = totalOtrosFijos / numTiendas;
@@ -12859,15 +13010,15 @@ async function loadGastosVarios(forzarMonth, forzarYear) {
     // MRW: solo enviados + 1 extra por cada devuelto (cancelados y pendientes NO cuentan)
     const estadosEnvioMRW = ["enviado","en_transito","entregado","franquicia","en_preparacion","devuelto","destruido"];
     const enviosGlobalesMRW = pedidosTodas.filter(o => estadosEnvioMRW.includes(o.fulfillment_status));
-    const devueltosTodas = enviosGlobalesMRW.filter(o => o.fulfillment_status === "devuelto").length;
-    const totalEnviosGlobales = enviosGlobalesMRW.length + devueltosTodas;
-
     const enviosTiendaMRW = pedidosTienda.filter(o => estadosEnvioMRW.includes(o.fulfillment_status));
-    const devueltosTienda = enviosTiendaMRW.filter(o => o.fulfillment_status === "devuelto").length;
-    const enviosTienda = enviosTiendaMRW.length + devueltosTienda;
 
-    const mrwUnitario = totalEnviosGlobales > 0 ? totalMRW / totalEnviosGlobales : 0;
-    const mrw = mrwUnitario * enviosTienda;
+    // Envíos: la factura de cada agencia (su fila en Gastos fijos) repartida
+    // solo entre los envíos de esa agencia
+    const _envF = costeEnviosFacturas(gastosFijos, enviosGlobalesMRW, enviosTiendaMRW, _agsGV);
+    const mrw = _envF.total;
+    const _envTxt = _envF.detalle.length
+      ? _envF.detalle.map(d => `${d.nombre}: ${fmt(d.factura)}€ ÷ ${d.envGlob} envíos × ${d.envTienda} esta tienda`).join("<br>")
+      : "Sin facturas de agencia en Gastos fijos";
 
     // Logística: solo enviados (sin extra por devueltos, sin cancelados ni pendientes)
     const enviosGlobalesLog = pedidosTodas.filter(o => estadosEnvioMRW.includes(o.fulfillment_status));
@@ -12905,9 +13056,9 @@ async function loadGastosVarios(forzarMonth, forzarYear) {
               </td>
             </tr>
             <tr>
-              <td style="padding:10px 14px;border:1px solid #374151;font-weight:600;color:#e3e3e3;">MRW</td>
+              <td style="padding:10px 14px;border:1px solid #374151;font-weight:600;color:#e3e3e3;">ENVÍOS</td>
               <td style="padding:10px 14px;border:1px solid #374151;text-align:right;color:#6b6b6b;">${fmt(mrw)} €
-                <div style="font-size:10px;color:#a1a1a1;">${fmt(totalMRW)}€ ÷ ${totalEnviosGlobales} envíos globales (${enviosTiendaMRW.length} salidas + ${devueltosTienda} dev. esta tienda)</div>
+                <div style="font-size:10px;color:#a1a1a1;">${_envTxt}<br>(devueltos cuentan doble)</div>
               </td>
             </tr>
             <tr style="background:#1f2937;">
@@ -13137,8 +13288,11 @@ async function renderInformesIngresos() {
 
   const fmt = n => (parseFloat(n)||0).toFixed(2);
   const inp = `padding:6px 8px;border:1px solid #374151;border-radius:6px;font-size:13px;font-family:inherit;background:var(--card);color:var(--text);width:100%;box-sizing:border-box;`;
-  const MRW_COMISION = 0.67;
   const TARJETA_PCT  = 0.04;
+  // Comisión COD de cada agencia (Gastos fijos > Precio unit. envío)
+  let _preciosIng = {};
+  try { _preciosIng = await cachedFetch(`${API_BASE}/api/shopify/precios-globales`, { headers: { Authorization: "Bearer " + getActiveToken() } }) || {}; } catch {}
+  const _agsIng = await getAgenciasConectadas();
 
   let grandTotal = 0;
   const totalPedidosEntregados = pedidosMes.length;
@@ -13163,7 +13317,8 @@ async function renderInformesIngresos() {
 
     const totalCOD    = pedidosCOD.reduce((s,o) => s+(parseFloat(o.total_price)||0), 0);
     const totalPagado = pedidosPagado.reduce((s,o) => s+(parseFloat(o.total_price)||0), 0);
-    const descCOD     = pedidosCOD.length * MRW_COMISION;
+    const _com        = comisionCODPorAgencia(pedidosCOD, _preciosIng, _agsIng);
+    const descCOD     = _com.total;
     const descPagado  = totalPagado * TARJETA_PCT;
     const netoCOD     = totalCOD - descCOD;
     const netoPagado  = totalPagado - descPagado;
@@ -13186,7 +13341,7 @@ async function renderInformesIngresos() {
               <td style="padding:10px 14px;border:1px solid #374151;font-weight:600;color:#e3e3e3;">
                 COD
                 <div style="font-size:10px;color:#a1a1a1;font-weight:400;">${fmt(totalCOD)} € — ${pedidosCOD.length} pedidos</div>
-                <div style="font-size:10px;color:#dc2626;">Comisión MRW (${pedidosCOD.length}×0.67€) = −${fmt(descCOD)}€</div>
+                <div style="font-size:10px;color:#dc2626;">Comisión COD (${escapeHtml(_com.texto)}) = −${fmt(descCOD)}€</div>
               </td>
               <td style="padding:10px 14px;border:1px solid #374151;text-align:right;font-weight:600;color:#e3e3e3;">${fmt(netoCOD)} €</td>
             </tr>
@@ -13350,9 +13505,12 @@ async function renderInformesBalance() {
   const monthNames = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
   const mesLabel = monthNames[parseInt(month)-1].toUpperCase() + " " + year;
   const fmt = n => (parseFloat(n)||0).toLocaleString("es-ES", { minimumFractionDigits:2, maximumFractionDigits:2 });
-  const MRW_COMISION = 0.67;
   const TARJETA_PCT  = 0.04;
   const h = { Authorization: "Bearer " + getActiveToken() };
+  // Comisión COD de cada agencia (Gastos fijos > Precio unit. envío)
+  let _preciosBal = {};
+  try { _preciosBal = await cachedFetch(`${API_BASE}/api/shopify/precios-globales`, { headers: h }) || {}; } catch {}
+  const _agsBal = await getAgenciasConectadas();
 
   // ── 1. Cargar datos base ──────────────────────────────────
   let stores = [], orders = [], manuales = [];
@@ -13411,7 +13569,7 @@ async function renderInformesBalance() {
     const man1 = manuales.find(m => m.shop_domain === store.domain && m.columna === 1) || { nombre:"", valor:0 };
     const man2 = manuales.find(m => m.shop_domain === store.domain && m.columna === 2) || { nombre:"", valor:0 };
 
-    const totalIngreso = (tCOD - pedCOD.length * MRW_COMISION)
+    const totalIngreso = (tCOD - comisionCODPorAgencia(pedCOD, _preciosBal, _agsBal).total)
                        + (tPag - tPag * TARJETA_PCT)
                        + (parseFloat(man1.valor)||0)
                        + (parseFloat(man2.valor)||0);
@@ -13573,10 +13731,9 @@ async function calcularGastosPorTienda(mes, month, year, stores) {
     varData2 = Array.isArray(vr) ? vr : [];
   } catch {}
 
-  const gastosMRW = gastosFijos.filter(g => g.nombre === "MRW");
+  const _agsGT = await getAgenciasConectadas(); // también carga los nombres para esFilaEnvio
   const gastosLogistica = gastosFijos.filter(g => g.nombre === "LOGÍSTICA");
-  const gastosOtrosFijos = gastosFijos.filter(g => !["MRW","LOGÍSTICA"].includes(g.nombre));
-  const totalMRW = gastosMRW.reduce((s,g) => s+(parseFloat(g.valor)||0), 0);
+  const gastosOtrosFijos = gastosFijos.filter(g => !esFilaEnvio(g));
   const totalLogistica = gastosLogistica.reduce((s,g) => s+(parseFloat(g.valor)||0), 0);
   const totalOtrosFijos = gastosOtrosFijos.reduce((s,g) => s+(parseFloat(g.valor)||0), 0);
   const fijoXTienda = totalOtrosFijos / numTiendas;
@@ -13606,9 +13763,7 @@ async function calcularGastosPorTienda(mes, month, year, stores) {
   });
 
   const enviosGlobalesMRW = pedidosTodas.filter(o => estadosEnvioMRW.includes(o.fulfillment_status));
-  const devueltosTodas = enviosGlobalesMRW.filter(o => o.fulfillment_status === "devuelto").length;
-  const totalEnviosGlobales = enviosGlobalesMRW.length + devueltosTodas;
-  const totalPedidosGlobales = pedidosTodas.filter(o => estadosEnvioMRW.includes(o.fulfillment_status)).length;
+  const totalPedidosGlobales = enviosGlobalesMRW.length;
 
   if (!window.__gastosPorTienda) window.__gastosPorTienda = {};
 
@@ -13623,10 +13778,8 @@ async function calcularGastosPorTienda(mes, month, year, stores) {
     });
 
     const enviosTiendaMRW = pedidosTienda.filter(o => estadosEnvioMRW.includes(o.fulfillment_status));
-    const devTienda = enviosTiendaMRW.filter(o => o.fulfillment_status === "devuelto").length;
-    const enviosTienda = enviosTiendaMRW.length + devTienda;
-    const mrwUnitario = totalEnviosGlobales > 0 ? totalMRW / totalEnviosGlobales : 0;
-    const mrw = mrwUnitario * enviosTienda;
+    // Envíos: factura de cada agencia repartida solo entre sus envíos
+    const mrw = costeEnviosFacturas(gastosFijos, enviosGlobalesMRW, enviosTiendaMRW, _agsGT).total;
     const logisticaUnitaria = totalPedidosGlobales > 0 ? totalLogistica / totalPedidosGlobales : 0;
     const logistica = logisticaUnitaria * enviosTiendaMRW.length;
     const extrasTotal = (gastosExtras[store.domain]||[]).reduce((s,g)=>s+(parseFloat(g.valor)||0),0);
