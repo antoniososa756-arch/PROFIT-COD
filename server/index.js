@@ -102,6 +102,9 @@ const planCheck = require("./middlewares/planCheck");
 // Rutas que NO requieren plan activo (auth, billing, admin, health)
 app.use("/api/auth",    authRoutes);
 app.use("/api/billing", require("./routes/billing.routes").router);
+// Facturas de la mensualidad: sin planCheck (un cliente bloqueado también
+// debe poder ver y descargar las facturas de lo que ya pagó)
+app.use("/api/facturas-plan", require("./facturas-plan").router);
 app.use("/api/chat",   require("./routes/chat.routes"));
 app.use("/api/direcciones", require("./routes/direcciones.routes"));
 // Gestión Ecom: como el resto de secciones, exige plan activo (planCheck)

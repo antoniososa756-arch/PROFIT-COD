@@ -7967,7 +7967,8 @@ function openUserSection(type) {
     subtitle.textContent = "Configuración de la cuenta";
     crumb.textContent = "Ajustes";
 
-    box.innerHTML = `<div style="max-width:520px;">
+    box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap-reverse;">
+      <div style="max-width:520px;flex:1 1 320px;">
       <div style="font-weight:700;font-size:15px;margin-bottom:4px;">Datos de facturación</div>
       <div style="color:#6b6b6b;font-size:13px;margin-bottom:20px;">Información de tu empresa para la facturación</div>
       <div style="display:flex;flex-direction:column;gap:12px;">
@@ -7988,6 +7989,11 @@ function openUserSection(type) {
         <div style="color:#6b6b6b;font-size:13px;margin-bottom:16px;">Al cancelar tu cuenta se eliminarán permanentemente todos tus datos y no podrás recuperarlos.</div>
         <button onclick="showCancelAccount()" style="padding:9px 22px;background:#dc2626;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">Cancelar cuenta</button>
       </div>
+      </div>
+      <button onclick="verFacturasPlan()" style="display:inline-flex;align-items:center;gap:7px;padding:9px 16px;background:#111;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap;margin-left:auto;">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        Ver facturas
+      </button>
     </div>`;
 
     // Cargar datos de facturación guardados
@@ -8006,6 +8012,120 @@ function openUserSection(type) {
 
   closeAllDrops();
 }
+
+// =========================
+// FACTURAS DE LA MENSUALIDAD (Ajustes → Ver facturas)
+// Admin: todas las facturas emitidas a clientes. Cliente: las suyas.
+// =========================
+async function verFacturasPlan() {
+  document.getElementById("fp-modal")?.remove();
+  const m = document.createElement("div");
+  m.id = "fp-modal";
+  m.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:60px 16px;overflow:auto;";
+  m.onclick = e => { if (e.target === m) m.remove(); };
+  m.innerHTML = `<div style="background:var(--card,#fff);color:var(--text,#111);border-radius:12px;width:100%;max-width:980px;box-shadow:0 20px 50px rgba(0,0,0,.25);overflow:hidden;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 20px;border-bottom:1px solid var(--border,#e5e7eb);">
+      <div><div style="font-weight:700;font-size:15px;">Facturas</div><div id="fp-sub" style="font-size:12px;color:#6b6b6b;">Cargando…</div></div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <span id="fp-acciones"></span>
+        <button onclick="document.getElementById('fp-modal').remove()" style="border:1px solid var(--border,#e5e7eb);background:transparent;color:inherit;border-radius:8px;padding:6px 12px;cursor:pointer;font-family:inherit;">Cerrar</button>
+      </div>
+    </div>
+    <div id="fp-lista" style="padding:8px 20px 18px;max-height:65vh;overflow:auto;"></div>
+  </div>`;
+  document.body.appendChild(m);
+  await cargarFacturasPlan();
+}
+window.verFacturasPlan = verFacturasPlan;
+
+async function cargarFacturasPlan() {
+  const lista = document.getElementById("fp-lista");
+  if (!lista) return;
+  try {
+    const r = await fetch(`${API_BASE}/api/facturas-plan`, { headers: { Authorization: "Bearer " + getActiveToken() } });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || "Error");
+    const fs = d.facturas || [];
+    const admin = !!d.admin;
+    const sub = document.getElementById("fp-sub");
+    if (sub) sub.textContent = admin ? `${fs.length} facturas emitidas a clientes` : `${fs.length} facturas de tus pagos`;
+    const acc = document.getElementById("fp-acciones");
+    if (acc && admin) acc.innerHTML = `<button onclick="facturasPlanSincronizar(this)" title="Recupera ahora los pagos de Stripe que aún no tengan factura" style="border:1px solid var(--border,#e5e7eb);background:transparent;color:inherit;border-radius:8px;padding:6px 12px;cursor:pointer;font-family:inherit;">↻ Sincronizar con Stripe</button>`;
+    if (!fs.length) {
+      lista.innerHTML = `<div style="padding:30px 0;text-align:center;color:#6b6b6b;font-size:13px;">Todavía no hay facturas.</div>`;
+      return;
+    }
+    const money = (n, mon) => Number(n).toLocaleString("es-ES", { style: "currency", currency: mon || "EUR" });
+    const th = "text-align:left;font-size:11px;font-weight:600;color:#6b6b6b;text-transform:uppercase;letter-spacing:.4px;padding:10px 8px;border-bottom:1px solid var(--border,#e5e7eb);white-space:nowrap;";
+    const td = "padding:10px 8px;border-bottom:1px solid var(--border,#f0f0f0);font-size:13px;vertical-align:middle;";
+    const btn = "border:1px solid var(--border,#d1d5db);background:transparent;color:inherit;border-radius:7px;padding:5px 10px;cursor:pointer;font-size:12px;font-weight:600;font-family:inherit;white-space:nowrap;";
+    lista.innerHTML = `<table style="width:100%;border-collapse:collapse;">
+      <thead><tr>
+        <th style="${th}">Número</th><th style="${th}">Fecha</th>
+        ${admin ? `<th style="${th}">Cliente</th>` : ""}
+        <th style="${th}">Concepto</th><th style="${th}text-align:right;">Importe</th><th style="${th}">Pago</th><th style="${th}"></th>
+      </tr></thead>
+      <tbody>${fs.map(f => `<tr>
+        <td style="${td}font-weight:600;white-space:nowrap;">${escapeHtml(f.numero)}</td>
+        <td style="${td}white-space:nowrap;">${escapeHtml(String(f.fecha).split("-").reverse().join("/"))}</td>
+        ${admin ? `<td style="${td}"><div style="font-weight:500;">${escapeHtml(f.cliente_nombre || "—")}</div><div style="font-size:11px;color:#6b6b6b;">${escapeHtml(f.cliente_email || "")}</div></td>` : ""}
+        <td style="${td}">${escapeHtml(f.concepto)}</td>
+        <td style="${td}text-align:right;font-weight:600;white-space:nowrap;">${money(f.importe, f.moneda)}</td>
+        <td style="${td}white-space:nowrap;">${f.origen === "paypal" ? "PayPal" : "Stripe"}</td>
+        <td style="${td}text-align:right;white-space:nowrap;">
+          <button style="${btn}" onclick="facturaPlanPdf(${f.id}, this)">Ver PDF</button>
+          <button style="${btn}" title="Vuelve a generar la factura con los datos de facturación actuales (mismo número y fecha)" onclick="facturaPlanActualizar(${f.id}, this)">Actualizar factura</button>
+        </td>
+      </tr>`).join("")}</tbody>
+    </table>`;
+  } catch (e) {
+    lista.innerHTML = `<div style="padding:30px 0;text-align:center;color:#dc2626;font-size:13px;">No se pudieron cargar las facturas.</div>`;
+  }
+}
+
+async function facturaPlanPdf(id, btn) {
+  // Pestaña abierta en el clic (si se abre después del fetch el navegador la bloquea)
+  const w = window.open("", "_blank");
+  const txt = btn?.textContent; if (btn) { btn.disabled = true; btn.textContent = "Abriendo…"; }
+  try {
+    const r = await fetch(`${API_BASE}/api/facturas-plan/${id}/pdf`, { headers: { Authorization: "Bearer " + getActiveToken() } });
+    if (!r.ok) throw new Error();
+    const url = URL.createObjectURL(await r.blob());
+    if (w) w.location.href = url; else window.open(url, "_blank");
+  } catch {
+    if (w) w.close();
+    alert("No se pudo abrir la factura.");
+  } finally { if (btn) { btn.disabled = false; btn.textContent = txt; } }
+}
+window.facturaPlanPdf = facturaPlanPdf;
+
+async function facturaPlanActualizar(id, btn) {
+  const txt = btn?.textContent; if (btn) { btn.disabled = true; btn.textContent = "Actualizando…"; }
+  try {
+    const r = await fetch(`${API_BASE}/api/facturas-plan/${id}/actualizar`, { method: "POST", headers: { Authorization: "Bearer " + getActiveToken() } });
+    if (!r.ok) throw new Error();
+    if (btn) { btn.textContent = "✓ Actualizada"; setTimeout(() => { btn.disabled = false; btn.textContent = txt; }, 1800); }
+  } catch {
+    if (btn) { btn.disabled = false; btn.textContent = txt; }
+    alert("No se pudo actualizar la factura.");
+  }
+}
+window.facturaPlanActualizar = facturaPlanActualizar;
+
+async function facturasPlanSincronizar(btn) {
+  const txt = btn.textContent; btn.disabled = true; btn.textContent = "Sincronizando…";
+  try {
+    const r = await fetch(`${API_BASE}/api/facturas-plan/sincronizar`, { method: "POST", headers: { Authorization: "Bearer " + getActiveToken() } });
+    const d = await r.json();
+    if (!r.ok || d.ok === false) throw new Error(d.error || "Error");
+    btn.textContent = d.creadas ? `✓ ${d.creadas} nuevas` : "✓ Al día";
+    await cargarFacturasPlan();
+  } catch (e) {
+    alert("No se pudo sincronizar con Stripe: " + e.message);
+    btn.textContent = txt;
+  } finally { btn.disabled = false; }
+}
+window.facturasPlanSincronizar = facturasPlanSincronizar;
 
 async function handleAvatarChange(event) {
   const file = event.target.files[0];

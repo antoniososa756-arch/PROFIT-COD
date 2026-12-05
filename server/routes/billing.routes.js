@@ -535,6 +535,9 @@ router.post("/stripe/webhook", async (req, res) => {
     } else if (event.type === "invoice.payment_succeeded") {
       // Renovación mensual pagada
       const invoice = event.data.object;
+      // Factura de ProfitCOD de este cobro (alta, renovación o cambio de plan)
+      try { await require("../facturas-plan").facturaDesdeStripe(invoice); }
+      catch (e) { console.warn("[FACTURAS] Webhook Stripe:", e.message); }
       if (invoice.billing_reason === "subscription_cycle" || invoice.billing_reason === "subscription_create") {
         const subId = invoice.subscription || invoice.parent?.subscription_details?.subscription;
         const user = await db.get("SELECT id, plan, pending_plan FROM users WHERE stripe_subscription_id = $1", [subId]);
@@ -709,6 +712,15 @@ router.post("/paypal/capture", auth, async (req, res) => {
          billing_cycle_start = $3 WHERE id = $4`,
         [plan, expiresAt, cycleStart, req.user.id]
       );
+      // Factura de ProfitCOD de este pago
+      try {
+        const cap = data.purchase_units?.[0]?.payments?.captures?.[0];
+        await require("../facturas-plan").crearFactura({
+          userId: req.user.id, fecha: cap?.create_time || now, plan,
+          importe: Number(cap?.amount?.value || PLANS[plan].base_price),
+          moneda: cap?.amount?.currency_code || "EUR", origen: "paypal", ref: `paypal:${cap?.id || orderID}`,
+        });
+      } catch (e) { console.warn("[FACTURAS] PayPal:", e.message); }
       res.json({ ok: true, plan, expires_at: expiresAt });
     } else {
       res.status(400).json({ error: "Pago no completado", status: data.status });
