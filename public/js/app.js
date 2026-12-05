@@ -4485,9 +4485,10 @@ if (id === "tiendas") {
     const grid = document.getElementById("agencias-grid");
     if (!grid) return;
     const h = { Authorization: "Bearer " + getActiveToken() };
-    const [mrw, ctt] = await Promise.all([
+    const [mrw, ctt, ags] = await Promise.all([
       fetch(`${API_BASE}/api/tracking/mrw-credentials`, { headers: h }).then(r => r.json()).catch(() => ({})),
       fetch(`${API_BASE}/api/tracking/ctt-credentials`, { headers: h }).then(r => r.json()).catch(() => ({})),
+      fetch(`${API_BASE}/api/tracking/agencias`, { headers: h }).then(r => r.json()).catch(() => ({})),
     ]);
     const cttEstado = ctt.integrated && ctt.area_conectada ? { tipo: "ok", texto: "Conectado" }
       : ctt.integrated ? { tipo: "warn", texto: "Falta Área de Clientes" } : { tipo: "off", texto: "No conectado" };
@@ -4510,10 +4511,12 @@ if (id === "tiendas") {
         actions: `<button class="btn-primary" onclick="gestionarAgencia('ctt')">⚙ ${ctt.integrated ? "Gestionar" : "Conectar"}</button>`
           + (ctt.integrated ? `<button class="btn-secondary" onclick="if(confirm('¿Eliminar la integración de CTT?')){desintegrarCTT();setTimeout(()=>switchIntegracionesTab('agencia'),500);}">Desconectar</button>` : ""),
       }) +
-      integCardProximamente({
-        logo: INTEG_LOGOS.cex, badge: "Agencia de envío", name: "Correos Express", sub: "correosexpress.com",
-        texto: "Sincronización de estados de envío en preparación",
-        extra: currentUser?.role === "Administrador" ? `<button class="btn-secondary" onclick="cexDiagnostico()">🔎 Diagnóstico</button>` : "",
+      // Correos Express: sin credenciales, se activa solo al detectar envíos de CEX
+      integCard({
+        logo: INTEG_LOGOS.cex, badge: "Agencia de envío", name: "Correos Express", sub: "correosexpress.es",
+        estado: (ags.agencias || []).some(a => a.id === "cex" && a.conectada) ? { tipo: "ok", texto: "Activo" } : { tipo: "off", texto: "Sin envíos de CEX" },
+        meta: ["No necesita credenciales: se activa sola al detectar envíos de Correos Express", "Estados sincronizados cada 5 min"],
+        actions: currentUser?.role === "Administrador" ? `<button class="btn-secondary" onclick="cexDiagnostico()">🔎 Diagnóstico</button>` : "",
       });
   }
   window.gestionarAgencia = function(ag) {
@@ -10004,7 +10007,8 @@ async function cargarEnReparto(dominios, _loadId) {
 // Clientes: el localizador público de su web se queda cargando sin fin.
 function trackingUrl(o) {
   const t = String(o?.tracking_number || "").trim();
-  const carrier = o?.carrier || (/^[0-9]{18,26}$/.test(t) ? "ctt" : "mrw");
+  const carrier = o?.carrier || (/^[0-9]{16}$/.test(t) ? "cex" : /^[0-9]{18,26}$/.test(t) ? "ctt" : "mrw");
+  if (carrier === "cex") return `https://s.correosexpress.com/SeguimientoSinCP/search-es?tracking-number=${encodeURIComponent(t)}`;
   if (carrier === "ctt") return `https://webcliente.cttexpress.com/shippings-tracking/${encodeURIComponent(t)}`;
   return `https://www.mrw.es/seguimiento_envios/MRW_historico_nacional.asp?enviament=${encodeURIComponent(t)}`;
 }
@@ -17129,15 +17133,16 @@ function renderDetallePedido(order) {
 // detección que trackingUrl y las notificaciones.
 function agenciaSeguimiento(order) {
   const c = String(order.carrier || "").toLowerCase();
-  if (c === "ctt" || c === "mrw") return c.toUpperCase();
-  return /^[0-9]{18,26}$/.test(String(order.tracking_number || "").trim()) ? "CTT" : "MRW";
+  if (c === "ctt" || c === "mrw" || c === "cex") return c.toUpperCase();
+  const t = String(order.tracking_number || "").trim();
+  return /^[0-9]{16}$/.test(t) ? "CEX" : /^[0-9]{18,26}$/.test(t) ? "CTT" : "MRW";
 }
 
 async function cargarSeguimientoMRW(orderId, agencia = "MRW") {
   const box = document.getElementById("dp-mrw-history");
   if (!box) return;
   try {
-    const ruta = agencia === "CTT" ? "ctt-history" : "mrw-history";
+    const ruta = agencia === "CTT" ? "ctt-history" : agencia === "CEX" ? "cex-history" : "mrw-history";
     const res = await fetch(`${API_BASE}/api/tracking/${ruta}/${orderId}`, {
       headers: { Authorization: "Bearer " + getActiveToken() }
     });
@@ -18635,7 +18640,7 @@ async function checkNotificaciones() {
       // Agencia de envío para mostrar en la notificación (misma detección que
       // trackingUrl: orders.carrier o, si falta, el formato del seguimiento).
       const _trk = String(o.tracking_number || "").trim();
-      const agenciaNoti = (o.carrier || (_trk ? (/^[0-9]{18,26}$/.test(_trk) ? "ctt" : "mrw") : "")).toUpperCase();
+      const agenciaNoti = (o.carrier || (_trk ? (/^[0-9]{16}$/.test(_trk) ? "cex" : /^[0-9]{18,26}$/.test(_trk) ? "ctt" : "mrw") : "")).toUpperCase();
       const agenciaTxt = agenciaNoti ? ` · Agencia: ${agenciaNoti}` : "";
 
       // 1. Entregado — solo UNA VEZ para siempre (usa registro permanente)

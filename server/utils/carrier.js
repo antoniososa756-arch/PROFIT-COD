@@ -5,6 +5,9 @@
 const AGENCIAS = [
   { id: "mrw", nombre: "MRW", nombreLargo: "MRW", tabla: "mrw_credentials" },
   { id: "ctt", nombre: "CTT", nombreLargo: "CTT Express", tabla: "ctt_credentials" },
+  // Correos Express no necesita credenciales (ver cex-sync.js): cuenta como
+  // conectada si la cuenta tiene pedidos de CEX.
+  { id: "cex", nombre: "CEX", nombreLargo: "Correos Express", tabla: null },
 ];
 const AGENCIA_IDS = AGENCIAS.map((a) => a.id);
 
@@ -15,7 +18,12 @@ async function agenciasConectadas(db, userId) {
   for (const a of AGENCIAS) {
     let conectada = false;
     try {
-      conectada = !!(await db.get(`SELECT 1 FROM ${a.tabla} WHERE user_id = $1 LIMIT 1`, [userId]));
+      conectada = a.tabla
+        ? !!(await db.get(`SELECT 1 FROM ${a.tabla} WHERE user_id = $1 LIMIT 1`, [userId]))
+        : !!(await db.get(
+            `SELECT 1 FROM orders o WHERE o.carrier = $2
+               AND (o.shop_id IN (SELECT id FROM shops WHERE user_id = $1) OR (SELECT shop_domain FROM shops WHERE id = o.shop_id) IN (SELECT shop_domain FROM shops WHERE user_id = $1 AND status <> 'deleted'))
+             LIMIT 1`, [userId, a.id]));
     } catch (e) {} // tabla aún sin crear = no conectada
     out.push({ id: a.id, nombre: a.nombre, nombreLargo: a.nombreLargo, conectada });
   }

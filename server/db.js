@@ -395,15 +395,18 @@ await pool.query(`
     IF NEW.carrier IS NULL AND NEW.raw_json IS NOT NULL THEN
       tc := lower(COALESCE(substring(NEW.raw_json from '"tracking_company":"([^"]*)"'), '') || ' ' ||
                   COALESCE(substring(NEW.raw_json from '"tracking_url":"([^"]*)"'), ''));
-      IF tc LIKE '%ctt%' THEN NEW.carrier := 'ctt';
+      IF tc LIKE '%correos express%' OR tc LIKE '%correosexpress%' OR tc LIKE '%correos-express%' THEN NEW.carrier := 'cex';
+      ELSIF tc LIKE '%ctt%' THEN NEW.carrier := 'ctt';
       ELSIF tc LIKE '%mrw%' THEN NEW.carrier := 'mrw';
       END IF;
     END IF;
     -- Si Shopify no lo dice, por el formato del seguimiento: CTT usa ~22
     -- dígitos solo numéricos (ej. 0050040050049700882...), MRW ~12
     -- caracteres con letras y números (ej. 04700F763045).
+    -- Correos Express: 16 dígitos solo numéricos (ej. 3230003465612207)
     IF NEW.carrier IS NULL AND NEW.tracking_number IS NOT NULL THEN
-      IF btrim(NEW.tracking_number) ~ '^[0-9]{18,26}$' THEN NEW.carrier := 'ctt';
+      IF btrim(NEW.tracking_number) ~ '^[0-9]{16}$' THEN NEW.carrier := 'cex';
+      ELSIF btrim(NEW.tracking_number) ~ '^[0-9]{18,26}$' THEN NEW.carrier := 'ctt';
       ELSIF btrim(NEW.tracking_number) ~ '^[0-9A-Za-z]{8,15}$' THEN NEW.carrier := 'mrw';
       END IF;
     END IF;
@@ -415,6 +418,9 @@ await pool.query(`CREATE TRIGGER trg_orders_carrier BEFORE INSERT OR UPDATE ON o
 // Pedidos que ya existían sin agencia (sobre todo los cerrados, que ningún
 // sync vuelve a tocar): asignarla una vez por el formato del seguimiento.
 // Columna corta, barato; tras la primera vez casi no quedan filas NULL.
+// Correos Express (16 dígitos): también los que MRW se quedó por error (MRW
+// nunca usa 16 dígitos solo numéricos) -- así MRW deja de consultarlos.
+await pool.query(`UPDATE orders SET carrier = 'cex', mrw_rejected = false WHERE (carrier IS NULL OR carrier = 'mrw') AND btrim(tracking_number) ~ '^[0-9]{16}$'`);
 await pool.query(`UPDATE orders SET carrier = 'ctt' WHERE carrier IS NULL AND btrim(tracking_number) ~ '^[0-9]{18,26}$'`);
 await pool.query(`UPDATE orders SET carrier = 'mrw' WHERE carrier IS NULL AND btrim(tracking_number) ~ '^[0-9A-Za-z]{8,15}$'`);
 } catch (e) { console.warn("Trigger carrier:", e.message); }

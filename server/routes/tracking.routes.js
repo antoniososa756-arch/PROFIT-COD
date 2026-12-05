@@ -371,6 +371,32 @@ router.post("/ctt-sync", auth, async (req, res) => {
 // prueban varios y, la primera vez, se escriben sus claves en el log.
 const cttFecha = e => e.event_datetime || e.event_date_time || e.datetime || e.date_time || e.event_date || e.date || e.created_at || null;
 const cttTexto = e => e.description || e.event_description || e.status_name || e.event_name || e.name || e.text || null;
+// GET /api/tracking/cex-history/:orderId — movimientos de Correos Express
+// (web pública de seguimiento de CEX, ver cex-sync.js). Sin credenciales.
+router.get("/cex-history/:orderId", auth, async (req, res) => {
+  try {
+    const order = await req.db.get(
+      `SELECT o.id, o.tracking_number FROM orders o
+        WHERE o.id = $1
+          AND (o.shop_id IN (SELECT id FROM shops WHERE user_id = $2)
+            OR (SELECT shop_domain FROM shops WHERE id = o.shop_id) IN (SELECT shop_domain FROM shops WHERE user_id = $2 AND status <> 'deleted'))`,
+      [req.params.orderId, req.user.id]
+    );
+    if (!order?.tracking_number) return res.status(404).json({ error: "Pedido no encontrado o sin tracking" });
+    const { consultarEnvioCEX } = require("../cex-sync");
+    const { filas } = await consultarEnvioCEX(String(order.tracking_number).trim());
+    // La pantalla espera del más antiguo al más reciente
+    const history = [...filas].reverse().map(f => {
+      const [fecha, hora] = String(f.fecha).split(/\s+/);
+      return { fecha: fecha || "", hora: hora || "", estado: f.poblacion ? `${f.texto} (${f.poblacion})` : f.texto, personaEntrega: null };
+    });
+    res.json({ history });
+  } catch (e) {
+    console.error("CEX history:", e.message);
+    res.status(500).json({ error: "No se pudo consultar Correos Express" });
+  }
+});
+
 router.get("/ctt-history/:orderId", auth, async (req, res) => {
   try {
     const creds = await req.db.get("SELECT * FROM ctt_credentials WHERE user_id = $1", [req.user.id]);

@@ -486,6 +486,10 @@ function startCrons() {
   setInterval(syncAllShopifyOrders, 1 * 60 * 1000);
   // Sync CTT cada 5 minutos
   setInterval(syncAllCTT, 5 * 60 * 1000);
+  // Sync Correos Express cada 5 minutos (sin credenciales, ver cex-sync.js)
+  const syncCEX = () => require("./cex-sync").syncAllCEX(db).catch(e => console.error("[CRON] CEX:", e.message));
+  setInterval(syncCEX, 5 * 60 * 1000);
+  setTimeout(syncCEX, 2 * 60 * 1000);
 
   // También ejecutar una vez al arrancar (después de 30s para que la DB esté lista)
   setTimeout(syncAllShopifyOrders, 30 * 1000);
