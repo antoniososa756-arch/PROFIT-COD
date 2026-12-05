@@ -4351,7 +4351,7 @@ if (id === "tiendas") {
 
   // ── Tarjetas de integración (mismo estilo que las de tiendas) ──
   // Logos en public/img/logos (iconos oficiales de cada web).
-  const INTEG_LOGOS = { mrw: "/img/logos/mrw.png", ctt: "/img/logos/ctt.jpg", gmail: "/img/logos/gmail.png", titan: "/img/logos/titan.png", cex: "/img/logos/correosexpress.svg" };
+  const INTEG_LOGOS = { mrw: "/img/logos/mrw.png", ctt: "/img/logos/ctt.jpg", gmail: "/img/logos/gmail.png", titan: "/img/logos/titan.png", cex: "/img/logos/correos-express.svg" };
   // Tarjeta de una integración que aún no está disponible (Correos Express)
   function integCardProximamente({ logo, badge, name, sub, texto }) {
     return `
