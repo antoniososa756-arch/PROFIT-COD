@@ -42,9 +42,16 @@ function ensureTabla() {
         emisor JSONB,
         cliente JSONB,
         created_at TIMESTAMPTZ DEFAULT now(),
-        updated_at TIMESTAMPTZ DEFAULT now(),
-        UNIQUE(anio, secuencia)
-      )`).then(() => db.run(`CREATE INDEX IF NOT EXISTS idx_facturas_plan_user ON facturas_plan(user_id)`))
+        updated_at TIMESTAMPTZ DEFAULT now()
+      )`)
+      .then(() => db.run(`CREATE INDEX IF NOT EXISTS idx_facturas_plan_user ON facturas_plan(user_id)`))
+      // Rectificativas (reembolsos): serie propia PCR-AAAA-0001, importe negativo
+      // y enlace a la factura que rectifican.
+      .then(() => db.run(`ALTER TABLE facturas_plan ADD COLUMN IF NOT EXISTS serie TEXT NOT NULL DEFAULT 'PC'`))
+      .then(() => db.run(`ALTER TABLE facturas_plan ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'factura'`))
+      .then(() => db.run(`ALTER TABLE facturas_plan ADD COLUMN IF NOT EXISTS factura_origen_id INTEGER`))
+      .then(() => db.run(`ALTER TABLE facturas_plan DROP CONSTRAINT IF EXISTS facturas_plan_anio_secuencia_key`))
+      .then(() => db.run(`CREATE UNIQUE INDEX IF NOT EXISTS ux_facturas_plan_serie ON facturas_plan(serie, anio, secuencia)`))
       .catch(e => { tablaLista = null; throw e; });
   }
   return tablaLista;
@@ -81,9 +88,12 @@ async function datosCliente(userId) {
 }
 
 // Crea la factura de un pago (si ya existe para esa referencia, no hace nada).
-async function crearFactura({ userId, fecha, plan, importe, moneda, origen, ref }) {
+async function crearFactura({ userId, fecha, plan, importe, moneda, origen, ref, rectifica }) {
   await ensureTabla();
+  // rectifica = factura original (fila) cuando es un reembolso: importe negativo
+  const serie = rectifica ? "PCR" : "PC";
   if (!userId || !ref || !(Number(importe) > 0)) return null;
+  if (rectifica) importe = -Math.abs(Number(importe));
   const ya = await db.get("SELECT id FROM facturas_plan WHERE ref_externa = $1", [ref]);
   if (ya) return ya.id;
   const f = new Date(fecha || Date.now());
@@ -92,16 +102,20 @@ async function crearFactura({ userId, fecha, plan, importe, moneda, origen, ref 
   const [emisor, cliente] = await Promise.all([datosEmisor(), datosCliente(userId)]);
   // Número siguiente del año; si dos pagos chocan, el UNIQUE lo impide y se reintenta
   for (let intento = 0; intento < 5; intento++) {
-    const r = await db.get("SELECT COALESCE(MAX(secuencia), 0) + 1 AS s FROM facturas_plan WHERE anio = $1", [anio]);
+    const r = await db.get("SELECT COALESCE(MAX(secuencia), 0) + 1 AS s FROM facturas_plan WHERE serie = $1 AND anio = $2", [serie, anio]);
     const sec = Number(r.s);
-    const numero = `PC-${anio}-${String(sec).padStart(4, "0")}`;
+    const numero = `${serie}-${anio}-${String(sec).padStart(4, "0")}`;
+    const texto = rectifica
+      ? `Rectificación de la factura ${rectifica.numero}: reembolso de ${rectifica.concepto}`
+      : concepto(plan);
     try {
       const row = await db.get(
-        `INSERT INTO facturas_plan (user_id, numero, anio, secuencia, fecha, plan, concepto, importe, moneda, origen, ref_externa, emisor, cliente)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+        `INSERT INTO facturas_plan (user_id, numero, serie, anio, secuencia, fecha, plan, concepto, importe, moneda, origen, ref_externa, emisor, cliente, tipo, factura_origen_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
          ON CONFLICT (ref_externa) DO NOTHING RETURNING id`,
-        [userId, numero, anio, sec, fechaTxt, plan || null, concepto(plan), Number(importe).toFixed(2),
-         String(moneda || "EUR").toUpperCase(), origen, ref, JSON.stringify(emisor), JSON.stringify(cliente)]
+        [userId, numero, serie, anio, sec, fechaTxt, plan || null, texto, Number(importe).toFixed(2),
+         String(moneda || "EUR").toUpperCase(), origen, ref, JSON.stringify(emisor), JSON.stringify(cliente),
+         rectifica ? "rectificativa" : "factura", rectifica ? rectifica.id : null]
       );
       if (row) console.log(`[FACTURAS] ${numero} creada: user ${userId}, ${plan || "?"}, ${importe} ${moneda || "EUR"} (${origen})`);
       return row?.id || null;
@@ -182,6 +196,31 @@ async function facturaDesdeStripe(inv, precios) {
   });
 }
 
+// Rectificativa de un reembolso de Stripe. facturaDePago: payment_intent/charge
+// -> id de la factura de Stripe que cobró (si no se pasa, se busca en Stripe).
+async function rectificarReembolso(rf, facturaDePago, stripe) {
+  const ref = `stripe-refund:${rf.id}`;
+  const ya = await db.get("SELECT id FROM facturas_plan WHERE ref_externa = $1", [ref]);
+  if (ya) return null;
+  const pi = typeof rf.payment_intent === "string" ? rf.payment_intent : rf.payment_intent?.id;
+  const ch = typeof rf.charge === "string" ? rf.charge : rf.charge?.id;
+  let invId = (facturaDePago && (facturaDePago[pi] || facturaDePago[ch])) || null;
+  if (!invId && stripe && pi) {
+    try {
+      const pagos = await stripe.invoicePayments.list({ payment: { type: "payment_intent", payment_intent: pi }, limit: 1 });
+      invId = pagos.data?.[0]?.invoice || null;
+      if (invId && typeof invId !== "string") invId = invId.id;
+    } catch {}
+  }
+  if (!invId) return null; // reembolso de un cobro que no es una mensualidad
+  const original = await db.get("SELECT * FROM facturas_plan WHERE ref_externa = $1", [`stripe:${invId}`]);
+  if (!original) return null;
+  return crearFactura({
+    userId: original.user_id, fecha: new Date(rf.created * 1000), plan: original.plan,
+    importe: rf.amount / 100, moneda: rf.currency || original.moneda, origen: "stripe", ref, rectifica: original,
+  });
+}
+
 let sincronizando = null;
 async function sincronizarStripe() {
   if (sincronizando) return sincronizando;
@@ -192,7 +231,14 @@ async function sincronizarStripe() {
     const stripe = require("stripe")(key);
     // Todas las pagadas, de la más antigua a la más nueva (numeración en orden)
     const todas = [];
-    for await (const inv of stripe.invoices.list({ status: "paid", limit: 100 })) todas.push(inv);
+    let conPagos = true;
+    try {
+      for await (const inv of stripe.invoices.list({ status: "paid", limit: 100, expand: ["data.payments"] })) todas.push(inv);
+    } catch (e) {
+      // Versiones de la API sin "payments" en la factura: sin expandir
+      conPagos = false; todas.length = 0;
+      for await (const inv of stripe.invoices.list({ status: "paid", limit: 100 })) todas.push(inv);
+    }
     todas.sort((a, b) => (a.status_transitions?.paid_at || a.created) - (b.status_transitions?.paid_at || b.created));
     let creadas = 0, sinCliente = 0;
     for (const inv of todas) {
@@ -203,7 +249,25 @@ async function sincronizarStripe() {
       if (id) creadas++; else sinCliente++;
     }
     if (creadas) console.log(`[FACTURAS] Stripe: ${creadas} facturas nuevas (${todas.length} pagos revisados)`);
-    return { ok: true, revisados: todas.length, creadas, sin_cliente: sinCliente };
+
+    // Reembolsos -> factura rectificativa (importe negativo) de la factura del cobro
+    const facturaDePago = {}; // payment_intent / charge -> id de factura de Stripe
+    for (const inv of todas) {
+      if (inv.payment_intent) facturaDePago[typeof inv.payment_intent === "string" ? inv.payment_intent : inv.payment_intent.id] = inv.id;
+      if (inv.charge) facturaDePago[typeof inv.charge === "string" ? inv.charge : inv.charge.id] = inv.id;
+      for (const p of (conPagos ? inv.payments?.data || [] : [])) {
+        const pi = p.payment?.payment_intent, ch = p.payment?.charge;
+        if (pi) facturaDePago[typeof pi === "string" ? pi : pi.id] = inv.id;
+        if (ch) facturaDePago[typeof ch === "string" ? ch : ch.id] = inv.id;
+      }
+    }
+    let rectificativas = 0;
+    for await (const rf of stripe.refunds.list({ limit: 100 })) {
+      if (rf.status !== "succeeded" || !(rf.amount > 0)) continue;
+      if (await rectificarReembolso(rf, facturaDePago)) rectificativas++;
+    }
+    if (rectificativas) console.log(`[FACTURAS] Stripe: ${rectificativas} facturas rectificativas nuevas`);
+    return { ok: true, revisados: todas.length, creadas, rectificativas, sin_cliente: sinCliente };
   })().finally(() => { sincronizando = null; });
   return sincronizando;
 }
@@ -218,11 +282,11 @@ router.get("/", auth, async (req, res) => {
     await ensureTabla();
     const admin = esAdmin(req);
     const rows = await db.all(
-      `SELECT f.id, f.numero, f.fecha, f.plan, f.concepto, f.importe, f.moneda, f.origen, f.updated_at,
+      `SELECT f.id, f.numero, f.fecha, f.plan, f.concepto, f.importe, f.moneda, f.origen, f.updated_at, f.tipo,
               f.cliente->>'nombre' AS cliente_nombre, u.email AS cliente_email
          FROM facturas_plan f LEFT JOIN users u ON u.id = f.user_id
         ${admin ? "" : "WHERE f.user_id = $1"}
-        ORDER BY f.anio DESC, f.secuencia DESC`,
+        ORDER BY f.fecha DESC, f.id DESC`,
       admin ? [] : [req.user.id]
     );
     res.json({ facturas: rows, admin });
@@ -248,6 +312,12 @@ router.get("/:id/pdf", auth, async (req, res) => {
     const e = f.emisor || {}, c = f.cliente || {};
     const importe = Number(f.importe);
     const fechaEs = String(f.fecha).split("-").reverse().join("/");
+    const rect = f.tipo === "rectificativa";
+    const orig = rect && f.factura_origen_id ? await db.get("SELECT numero, fecha FROM facturas_plan WHERE id = $1", [f.factura_origen_id]) : null;
+    const medio = f.origen === "paypal" ? "PayPal" : "tarjeta (Stripe)";
+    const notas = rect
+      ? `Factura rectificativa por reembolso. Rectifica la factura ${orig?.numero || ""}${orig ? ` del ${String(orig.fecha).split("-").reverse().join("/")}` : ""}. Reembolsado el ${fechaEs} a la ${medio === "PayPal" ? "cuenta PayPal" : "tarjeta"}.`
+      : `Pagado el ${fechaEs} con ${medio}.`;
     renderPFacturaPDF(res, {
       issuer: {
         name: e.nombre || "",
@@ -256,12 +326,13 @@ router.get("/:id/pdf", auth, async (req, res) => {
         email: e.email || "",
       },
       invoice: {
-        numero: f.numero, fecha: f.fecha, vencimiento: f.fecha, terminos: "Pagada",
+        titulo: rect ? "FACTURA RECTIFICATIVA" : "FACTURA",
+        numero: f.numero, fecha: f.fecha, vencimiento: f.fecha, terminos: rect ? "Reembolsada" : "Pagada",
         moneda: f.moneda,
         cliente_nombre: c.nombre || "", cliente_identificacion: c.identificacion || "",
         cliente_direccion1: c.direccion1 || "", cliente_ciudad: c.ciudad || "", cliente_pais: c.pais || "",
         cliente_email: c.email || "",
-        notas: `Pagado el ${fechaEs} con ${f.origen === "paypal" ? "PayPal" : "tarjeta (Stripe)"}.`,
+        notas,
         pagado: importe, subtotal: importe, total: importe, saldo: 0,
       },
       items: [{ descripcion: f.concepto, cantidad: 1, precio: importe }],
@@ -303,4 +374,4 @@ if (!global.__facturasPlanTimer) {
   setInterval(tick, 6 * 60 * 60 * 1000);
 }
 
-module.exports = { router, crearFactura, facturaDesdeStripe, sincronizarStripe, ensureTabla };
+module.exports = { router, crearFactura, facturaDesdeStripe, sincronizarStripe, rectificarReembolso, ensureTabla };

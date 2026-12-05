@@ -8066,11 +8066,11 @@ async function cargarFacturasPlan() {
         <th style="${th}">Concepto</th><th style="${th}text-align:right;">Importe</th><th style="${th}">Pago</th><th style="${th}"></th>
       </tr></thead>
       <tbody>${fs.map(f => `<tr>
-        <td style="${td}font-weight:600;white-space:nowrap;">${escapeHtml(f.numero)}</td>
+        <td style="${td}font-weight:600;white-space:nowrap;">${escapeHtml(f.numero)}${f.tipo === "rectificativa" ? `<div style="font-size:10.5px;font-weight:600;color:#dc2626;">Rectificativa · reembolso</div>` : ""}</td>
         <td style="${td}white-space:nowrap;">${escapeHtml(String(f.fecha).split("-").reverse().join("/"))}</td>
         ${admin ? `<td style="${td}"><div style="font-weight:500;">${escapeHtml(f.cliente_nombre || "—")}</div><div style="font-size:11px;color:#6b6b6b;">${escapeHtml(f.cliente_email || "")}</div></td>` : ""}
         <td style="${td}">${escapeHtml(f.concepto)}</td>
-        <td style="${td}text-align:right;font-weight:600;white-space:nowrap;">${money(f.importe, f.moneda)}</td>
+        <td style="${td}text-align:right;font-weight:600;white-space:nowrap;${Number(f.importe) < 0 ? "color:#dc2626;" : ""}">${money(f.importe, f.moneda)}</td>
         <td style="${td}white-space:nowrap;">${f.origen === "paypal" ? "PayPal" : "Stripe"}</td>
         <td style="${td}text-align:right;white-space:nowrap;">
           <button style="${btn}" onclick="facturaPlanPdf(${f.id}, this)">Ver PDF</button>
@@ -8118,7 +8118,8 @@ async function facturasPlanSincronizar(btn) {
     const r = await fetch(`${API_BASE}/api/facturas-plan/sincronizar`, { method: "POST", headers: { Authorization: "Bearer " + getActiveToken() } });
     const d = await r.json();
     if (!r.ok || d.ok === false) throw new Error(d.error || "Error");
-    btn.textContent = d.creadas ? `✓ ${d.creadas} nuevas` : "✓ Al día";
+    const nuevas = (d.creadas || 0) + (d.rectificativas || 0);
+    btn.textContent = nuevas ? `✓ ${nuevas} nuevas` : "✓ Al día";
     await cargarFacturasPlan();
   } catch (e) {
     alert("No se pudo sincronizar con Stripe: " + e.message);

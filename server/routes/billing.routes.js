@@ -568,6 +568,11 @@ router.post("/stripe/webhook", async (req, res) => {
         }
       }
 
+    } else if (event.type === "charge.refunded" || event.type === "refund.created" || event.type === "refund.updated") {
+      // Reembolso: factura rectificativa (en segundo plano; la sincronización
+      // cada 6 h la crea igualmente si este aviso no está activado en Stripe)
+      require("../facturas-plan").sincronizarStripe().catch(e => console.warn("[FACTURAS] Reembolso:", e.message));
+
     } else if (event.type === "customer.subscription.updated") {
       const sub = event.data.object;
       const user = await db.get("SELECT id, plan, pending_plan FROM users WHERE stripe_subscription_id = $1", [sub.id]);

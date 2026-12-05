@@ -52,8 +52,10 @@ function drawPFacturaDoc(doc, { issuer, invoice, items }) {
   doc.font("Helvetica-Bold").fontSize(16).fillColor(GRAY_900)
     .text(issuer.name || "—", ML, 50, { width: 280 });
 
-  doc.font("Helvetica").fontSize(24).fillColor(GRAY_900)
-    .text("FACTURA", ML, 50, { width: CW, align: "right" });
+  // invoice.titulo: p. ej. "FACTURA RECTIFICATIVA" (más largo -> letra más pequeña)
+  const titulo = invoice.titulo || "FACTURA";
+  doc.font("Helvetica").fontSize(titulo.length > 10 ? 15 : 24).fillColor(GRAY_900)
+    .text(titulo, ML + 290, titulo.length > 10 ? 56 : 50, { width: CW - 290, align: "right" });
   doc.font("Helvetica-Bold").fontSize(10).fillColor(GRAY_700)
     .text(`# ${invoice.numero}`, ML, 78, { width: CW, align: "right" });
 
