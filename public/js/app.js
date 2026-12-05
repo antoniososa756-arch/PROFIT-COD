@@ -4377,8 +4377,9 @@ if (id === "tiendas") {
   // Diagnóstico de Correos Express (solo admin): estados de los envíos CEX de
   // una cuenta según la API de Correos, para preparar la sincronización.
   window.cexDiagnostico = async function() {
-    const email = prompt("Email de la cuenta a revisar:", "adminmuma@gmail.com");
+    const email = prompt("Email de la cuenta a revisar (o escribe WEB para probar la web de seguimiento de Correos Express):", "WEB");
     if (!email) return;
+    if (email.trim().toUpperCase() === "WEB") return cexProbarWeb();
     document.getElementById("cex-diag")?.remove();
     const m = document.createElement("div");
     m.id = "cex-diag";
@@ -4401,6 +4402,33 @@ if (id === "tiendas") {
       b.onclick = () => { navigator.clipboard.writeText(out.textContent).then(() => { b.textContent = "✓ Copiado"; }); };
     } catch (e) { out.textContent = "Error: " + e.message; }
   };
+  // Lee desde el servidor la web de seguimiento de Correos Express y muestra lo
+  // que devuelve (para copiarlo y analizarlo).
+  async function cexProbarWeb() {
+    const path = prompt("Dirección a probar en s.correosexpress.com:", "/SeguimientoSinCP/search-es?tracking-number=3230003465612207");
+    if (!path) return;
+    document.getElementById("cex-diag")?.remove();
+    const m = document.createElement("div");
+    m.id = "cex-diag";
+    m.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;";
+    m.innerHTML = `<div style="background:var(--card,#fff);color:var(--text,#111);border-radius:12px;width:820px;max-width:100%;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid var(--border,#e5e7eb);">
+        <b>Web Correos Express</b>
+        <span><button id="cex-diag-copy" class="btn-secondary" disabled>Copiar</button> <button class="btn-secondary" onclick="document.getElementById('cex-diag').remove()">Cerrar</button></span>
+      </div>
+      <pre id="cex-diag-out" style="margin:0;padding:14px 18px;overflow:auto;font-size:11.5px;white-space:pre-wrap;word-break:break-all;">⏳ Consultando desde el servidor…</pre>
+    </div>`;
+    document.body.appendChild(m);
+    const out = document.getElementById("cex-diag-out");
+    try {
+      const r = await fetch(`${API_BASE}/api/admin/cex-web?path=${encodeURIComponent(path.trim())}`, { headers: { Authorization: "Bearer " + getActiveToken() } });
+      const d = await r.json();
+      out.textContent = JSON.stringify(d, null, 2);
+      const b = document.getElementById("cex-diag-copy");
+      b.disabled = false;
+      b.onclick = () => { navigator.clipboard.writeText(out.textContent).then(() => { b.textContent = "✓ Copiado"; }); };
+    } catch (e) { out.textContent = "Error: " + e.message; }
+  }
   function logoProveedorCorreo(host) {
     if (!host) return null;
     if (host.includes("gmail")) return INTEG_LOGOS.gmail;

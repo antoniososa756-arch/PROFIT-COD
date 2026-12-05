@@ -80,6 +80,27 @@ router.get("/cex-diagnostico", auth, admin, async (req, res) => {
   }
 });
 
+// GET /api/admin/cex-web?path=/SeguimientoSinCP/... — lee una página de la web
+// de seguimiento de Correos Express (s.correosexpress.com) DESDE EL SERVIDOR,
+// para ver qué devuelve (estados como "Devuelto" que la API de Correos no da).
+// Solo admin, solo GET y solo ese dominio.
+router.get("/cex-web", auth, admin, async (req, res) => {
+  const p = String(req.query.path || "");
+  if (!p.startsWith("/")) return res.status(400).json({ error: "path debe empezar por /" });
+  const url = "https://s.correosexpress.com" + p;
+  const t0 = Date.now();
+  try {
+    const ctrl = new AbortController();
+    const to = setTimeout(() => ctrl.abort(), 25000);
+    const r = await fetch(url, { signal: ctrl.signal, redirect: "follow", headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36", Accept: "text/html,application/json,*/*", "Accept-Language": "es-ES,es;q=0.9" } });
+    clearTimeout(to);
+    const body = await r.text();
+    res.json({ url, final_url: r.url, status: r.status, ms: Date.now() - t0, content_type: r.headers.get("content-type"), set_cookie: r.headers.get("set-cookie"), length: body.length, body: body.slice(0, 30000) });
+  } catch (e) {
+    res.json({ url, error: e.message, cause: e.cause?.code || e.cause?.message || null, ms: Date.now() - t0 });
+  }
+});
+
 router.get("/users", auth, admin, async (req, res) => {
   try {
     const rows = await db.all("SELECT id, email, role, active, created_at, parent_user_id, permissions FROM users ORDER BY created_at DESC");
