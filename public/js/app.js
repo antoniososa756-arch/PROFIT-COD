@@ -4534,7 +4534,7 @@ if (id === "tiendas") {
   function htmlImapBlock(ag) {
     return `
           <div id="imap-status-wrap-${ag}" style="margin-bottom:12px;"></div>
-          <div id="imap-form-wrap-${ag}" style="display:${ag === "ctt" ? "flex" : "none"};flex-direction:column;gap:12px;">
+          <div id="imap-form-wrap-${ag}" style="display:${ag === "ctt" || ag === "cex" ? "flex" : "none"};flex-direction:column;gap:12px;">
             <div>
               <label style="display:block;font-size:13px;font-weight:600;color:#e3e3e3;margin-bottom:6px;">Correo *</label>
               <input type="email" id="imap-email-${ag}" placeholder="reembolsos@tuempresa.com" oninput="actualizarHostIMAP('${ag}')" style="width:100%;padding:10px 12px;border:1px solid #374151;border-radius:8px;font-size:14px;font-family:inherit;color:var(--text);background:var(--card);box-sizing:border-box;"/>
@@ -4582,10 +4582,11 @@ if (id === "tiendas") {
     const grid = document.getElementById("reembolsos-grid");
     if (!grid) return;
     const h = { Authorization: "Bearer " + getActiveToken() };
-    const [gm, imMrw, imCtt] = await Promise.all([
+    const [gm, imMrw, imCtt, imCex] = await Promise.all([
       fetch(`${API_BASE}/api/gmail/config`, { headers: h }).then(r => r.json()).catch(() => ({})),
       fetch(`${API_BASE}/api/imap/config?agencia=mrw`, { headers: h }).then(r => r.json()).catch(() => ({})),
       fetch(`${API_BASE}/api/imap/config?agencia=ctt`, { headers: h }).then(r => r.json()).catch(() => ({})),
+      fetch(`${API_BASE}/api/imap/config?agencia=cex`, { headers: h }).then(r => r.json()).catch(() => ({})),
     ]);
     const ultima = (c) => c?.last_sync ? `Última importación: ${new Date(c.last_sync).toLocaleString("es-ES", { timeZone: "Europe/Madrid" })}` : "Se importa a las 8:00 y 20:00";
     const mrwOk = gm.connected || imMrw.connected;
@@ -4614,11 +4615,16 @@ if (id === "tiendas") {
           : ["Titan, Gmail, Outlook…"],
         actions: `<button class="btn-primary" onclick="gestionarReembolsos('ctt')">⚙ ${imCtt.connected ? "Gestionar" : "Conectar correo"}</button>` + (imCtt.connected ? btnSync("ctt") : ""),
       }) +
-      integCardProximamente({
-        logo: INTEG_LOGOS.cex, badge: "Correo de reembolsos", name: "Reembolsos Correos Express", sub: "Liquidaciones de reembolso",
-        texto: "Importación de reembolsos en preparación",
+      integCard({
+        logo: INTEG_LOGOS.cex, logo2: logoProveedorCorreo(imCex.host),
+        badge: "Correo de reembolsos", name: "Reembolsos Correos Express", sub: "Liquidaciones (ZIP con Excel)",
+        estado: imCex.connected ? { tipo: "ok", texto: "Conectado" } : { tipo: "off", texto: "Sin correo" },
+        meta: imCex.connected
+          ? [`Correo: <b>${escapeHtml(imCex.email || "")}</b>`, ultima(imCex)]
+          : ["Donde te llegan los correos de reembolsos@correosexpress.com"],
+        actions: `<button class="btn-primary" onclick="gestionarReembolsos('cex')">⚙ ${imCex.connected ? "Gestionar" : "Conectar correo"}</button>` + (imCex.connected ? btnSync("cex") : ""),
       });
-    window.__reeConectados = { gmail: !!gm.connected, mrw: !!imMrw.connected, ctt: !!imCtt.connected };
+    window.__reeConectados = { gmail: !!gm.connected, mrw: !!imMrw.connected, ctt: !!imCtt.connected, cex: !!imCex.connected };
   }
 
   // Botón "Sincronizar ahora" de cada tarjeta: importa ya los correos de esa
@@ -4645,13 +4651,13 @@ if (id === "tiendas") {
         } else if (!r.ok) errores.push("Gmail: " + (d.error || "error"));
         else { procesados += d.procesados || 0; correos += d.emailsLeidos || 0; }
       }
-      if ((ag === "mrw" && con.mrw) || ag === "ctt") {
+      if ((ag === "mrw" && con.mrw) || ag === "ctt" || ag === "cex") {
         const r = await fetch(`${API_BASE}/api/imap/sync?agencia=${ag}`, { method: "POST", headers: h });
         const d = await r.json();
         if (!r.ok) errores.push("Correo: " + (d.error || "error"));
         else { procesados += d.procesados || 0; correos += (d.correosCTT || 0) + (d.correosMRW || 0); detalle = d.detalle || []; carpetas = d.carpetas || []; }
       }
-      const nombre = ag === "mrw" ? "MRW" : "CTT";
+      const nombre = ag === "mrw" ? "MRW" : ag === "cex" ? "Correos Express" : "CTT";
       if (errores.length) showToast(`⚠️ Reembolsos ${nombre}`, errores.join(" · "), "#dc2626");
       else showToast(`✓ Reembolsos ${nombre}`, `${procesados} pedidos marcados como cobrados · ${correos} correos leídos`, "#22c55e");
       // Resumen que se queda en pantalla (el aviso de la esquina se pasaba por
@@ -4674,6 +4680,9 @@ if (id === "tiendas") {
         ).join("\n");
         alert(`Diagnóstico — se leyeron ${correos} correos pero ningún pedido coincide:\n\n${lineas}`);
       }
+      if (!errores.length && ag === "cex" && correos === 0) {
+        alert("No se encontró ninguna liquidación de Correos Express (remitente reembolsos@correosexpress.com, con ZIP adjunto) en el último año, en ninguna carpeta del correo conectado.\n\nComprueba que es el correo donde te llegan.");
+      }
       if (!errores.length && ag === "ctt" && correos === 0) {
         alert("No se encontró ningún justificante de pago de CTT (remitente notificaciones@contact.cttexpress.com) en el último año, en ninguna carpeta del correo conectado.\n\nComprueba que es el correo donde te llegan los \"Transferencia de Reembolsos\" de CTT.");
       }
@@ -4686,11 +4695,12 @@ if (id === "tiendas") {
   window.gestionarReembolsos = function(ag) {
     abrirModalIntegracion({
       logo: INTEG_LOGOS[ag],
-      title: ag === "mrw" ? "Correo para reembolsos MRW" : "Correo para reembolsos CTT",
+      title: ag === "mrw" ? "Correo para reembolsos MRW" : ag === "cex" ? "Correo para reembolsos Correos Express" : "Correo para reembolsos CTT",
       sub: ag === "mrw" ? "Donde MRW te envía los PDFs de liquidación COD"
+        : ag === "cex" ? "Donde Correos Express te envía las liquidaciones (reembolsos@correosexpress.com, ZIP con Excel)"
         : "Donde CTT te envía los justificantes de pago (notificaciones@contact.cttexpress.com)",
-      bodyHtml: ag === "mrw" ? htmlGmailMRW() : htmlImapBlock("ctt"),
-      onOpen: () => { if (ag === "mrw") { cargarConfigGmail(); cargarConfigIMAP("mrw"); } else cargarConfigIMAP("ctt"); },
+      bodyHtml: ag === "mrw" ? htmlGmailMRW() : htmlImapBlock(ag),
+      onOpen: () => { if (ag === "mrw") { cargarConfigGmail(); cargarConfigIMAP("mrw"); } else cargarConfigIMAP(ag); },
       tab: "reembolsos",
     });
   };
@@ -5048,7 +5058,7 @@ if (id === "tiendas") {
         statusWrap.innerHTML = "";
         // En MRW el formulario IMAP es secundario (lo normal es Gmail): se
         // despliega con el enlace "Conectar otro correo".
-        if (formWrap) formWrap.style.display = ag === "ctt" ? "flex" : "none";
+        if (formWrap) formWrap.style.display = ag === "ctt" || ag === "cex" ? "flex" : "none";
         if (toggle) toggle.style.display = "";
       }
     } catch (e) {

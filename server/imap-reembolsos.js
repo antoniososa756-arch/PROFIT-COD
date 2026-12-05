@@ -15,7 +15,9 @@ const { simpleParser } = require("mailparser");
 const pdfParse = require("pdf-parse");
 const { procesarJustificanteCTT, marcarCobradosCTT } = require("./ctt-reembolsos");
 
-const AGENCIAS = ["mrw", "ctt"];
+const AGENCIAS = ["mrw", "ctt", "cex"];
+//  - CEX: la liquidación va en un ZIP adjunto con un Excel (ver cex-reembolsos.js).
+const { CEX_REMITENTE, hojasDeAdjunto, leerLiquidacion, marcarCobradosCEX } = require("./cex-reembolsos");
 
 async function ensureImapTable(db) {
   await db.run(`
@@ -108,7 +110,9 @@ async function syncIMAPForUser(db, cfg, { dias = 40 } = {}) {
     const since = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
     const criterio = cfg.agencia === "ctt"
       ? { since, from: CTT_REMITENTE }
-      : { since, or: [{ from: "mrw.es" }, { from: "grupomrw.com" }] };
+      : cfg.agencia === "cex"
+        ? { since, from: CEX_REMITENTE }
+        : { since, or: [{ from: "mrw.es" }, { from: "grupomrw.com" }] };
 
     for (const carpeta of await carpetasALeer(client)) {
       let lock;
@@ -140,6 +144,24 @@ ${(mail.html || "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ")}`;
               r.procesados += d.encontrados;
               // Detalle por correo para el diagnóstico de la pantalla
               r.detalle.push({ asunto: mail.subject || "", fecha, carpeta, ...d });
+            } else if (cfg.agencia === "cex") {
+              if (!from.includes(CEX_REMITENTE)) continue;
+              const hojas = (mail.attachments || []).flatMap((a) => {
+                try { return hojasDeAdjunto(a.filename, a.content); } catch (e) { return []; }
+              });
+              if (!hojas.length) continue;
+              r.correosMRW++; // contador genérico de correos leídos (no CTT)
+              for (const h of hojas) {
+                const liq = leerLiquidacion(h.wb);
+                const d = await marcarCobradosCEX(db, cfg.user_id, liq, fecha);
+                r.albaranes += liq.envios.length;
+                r.procesados += d.marcados;
+                r.detalle.push({
+                  asunto: mail.subject || "", fecha: liq.fechaPago || fecha, carpeta,
+                  albaranes: liq.envios.map((e) => e.envio), refs: liq.envios.map((e) => e.referencia).filter(Boolean),
+                  albaranesSinPedido: d.sinPedido, encontrados: d.marcados,
+                });
+              }
             } else {
               const pdfs = (mail.attachments || []).filter((a) =>
                 a.contentType === "application/pdf" || String(a.filename || "").toLowerCase().endsWith(".pdf"));

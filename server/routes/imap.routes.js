@@ -8,7 +8,7 @@ const router = express.Router();
 router.use(async (req, res, next) => {
   try { await ensureImapTable(req.db); } catch (e) {}
   const agencia = String(req.query.agencia || req.body?.agencia || "").toLowerCase();
-  if (!AGENCIAS.includes(agencia)) return res.status(400).json({ error: "Agencia no válida (mrw o ctt)" });
+  if (!AGENCIAS.includes(agencia)) return res.status(400).json({ error: "Agencia no válida (mrw, ctt o cex)" });
   req.agencia = agencia;
   next();
 });
