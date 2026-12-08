@@ -3735,8 +3735,9 @@ if (id === "gestion-clientes") {
             </div>
 
             <div style="text-align:center;">
-              ${u.role === "cliente" ? `<button onclick="abrirModalDiasGratis(${u.id},'${escapeAttr(u.email)}')" title="Agregar 15 días gratis"
-                style="padding:5px 10px;font-size:11px;font-weight:600;border-radius:6px;border:1px solid #22c55e;background:transparent;color:#22c55e;cursor:pointer;font-family:inherit;white-space:nowrap;">+15 días</button>` : `<span style="color:#a1a1a1;font-size:12px;">—</span>`}
+              ${u.role === "cliente" ? `<div style="display:inline-flex;gap:6px;"><button onclick="abrirModalDiasGratis(${u.id},'${escapeAttr(u.email)}',7)" title="Agregar 7 días gratis"
+                style="padding:5px 10px;font-size:11px;font-weight:600;border-radius:6px;border:1px solid #22c55e;background:transparent;color:#22c55e;cursor:pointer;font-family:inherit;white-space:nowrap;">+7 días</button><button onclick="abrirModalDiasGratis(${u.id},'${escapeAttr(u.email)}',15)" title="Agregar 15 días gratis"
+                style="padding:5px 10px;font-size:11px;font-weight:600;border-radius:6px;border:1px solid #22c55e;background:transparent;color:#22c55e;cursor:pointer;font-family:inherit;white-space:nowrap;">+15 días</button></div>` : `<span style="color:#a1a1a1;font-size:12px;">—</span>`}
             </div>
 
             ${u.role !== "admin" ? `
@@ -8705,7 +8706,7 @@ async function confirmarMiPassword() {
 window.cambiarMiPassword = cambiarMiPassword;
 window.confirmarMiPassword = confirmarMiPassword;
 
-function abrirModalDiasGratis(userId, email) {
+function abrirModalDiasGratis(userId, email, dias = 15) {
   const old = document.querySelector(".modal-bg");
   if (old) old.remove();
 
@@ -8713,8 +8714,8 @@ function abrirModalDiasGratis(userId, email) {
   modal.className = "modal-bg";
   modal.innerHTML = `
     <div class="modal">
-      <h3>Agregar 15 días gratis</h3>
-      <p class="muted">Se sumarán 15 días de acceso a <strong>${escapeHtml(email)}</strong> (si ya tiene días restantes, se suman a partir de ahí).</p>
+      <h3>Agregar ${dias} días gratis</h3>
+      <p class="muted">Se sumarán ${dias} días de acceso a <strong>${escapeHtml(email)}</strong> (si ya tiene días restantes, se suman a partir de ahí).</p>
       <p class="muted" style="margin-top:-6px;">Por seguridad, confirma con <strong>tu contraseña de administrador</strong>:</p>
 
       <input
@@ -8722,13 +8723,13 @@ function abrirModalDiasGratis(userId, email) {
         type="password"
         placeholder="Tu contraseña de administrador"
         style="width:100%;margin:10px 0;padding:8px;box-sizing:border-box;"
-        onkeydown="if(event.key==='Enter'){event.preventDefault();confirmarDiasGratis(${userId})}"
+        onkeydown="if(event.key==='Enter'){event.preventDefault();confirmarDiasGratis(${userId},${dias})}"
       />
       <div id="dias-gratis-error" style="color:#dc2626;font-size:12.5px;margin-bottom:6px;"></div>
 
       <div style="display:flex;gap:10px;justify-content:flex-end;">
         <button class="btn btn-secondary" onclick="closeModal()">Cancelar</button>
-        <button class="btn btn-primary" onclick="confirmarDiasGratis(${userId})">
+        <button class="btn btn-primary" onclick="confirmarDiasGratis(${userId},${dias})">
           Confirmar
         </button>
       </div>
@@ -8739,7 +8740,7 @@ function abrirModalDiasGratis(userId, email) {
   document.getElementById("admin-dias-gratis-password")?.focus();
 }
 
-async function confirmarDiasGratis(userId) {
+async function confirmarDiasGratis(userId, dias = 15) {
   const input = document.getElementById("admin-dias-gratis-password");
   const errorEl = document.getElementById("dias-gratis-error");
   const adminPassword = input.value;
@@ -8751,7 +8752,7 @@ async function confirmarDiasGratis(userId) {
     const res = await fetch(`${API_BASE}/api/admin/users/${userId}/grant-free-days`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + getActiveToken() },
-      body: JSON.stringify({ adminPassword, days: 15 }),
+      body: JSON.stringify({ adminPassword, days: dias }),
     });
     const data = await res.json();
     if (!res.ok) {
