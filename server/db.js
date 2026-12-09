@@ -392,8 +392,18 @@ await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS carrier TEXT`);
 try {
 await pool.query(`
   CREATE OR REPLACE FUNCTION orders_set_carrier_from_shopify() RETURNS trigger AS $fn$
-  DECLARE tc TEXT;
+  DECLARE tc TEXT; trk TEXT;
   BEGIN
+    -- Formatos inequívocos mandan sobre lo que diga Shopify: hay tiendas
+    -- cuyo fulfillment pone "Correos Express" (app de envíos mal configurada)
+    -- con un seguimiento MRW (5 dígitos + letra + 6 dígitos, ej. 04700F805055),
+    -- y CEX intentaba seguirlo sin éxito. CEX/CTT nunca llevan letras.
+    trk := btrim(COALESCE(NEW.tracking_number, ''));
+    IF trk ~ '^[0-9]{5}[A-Za-z][0-9]{6}$' AND (NEW.carrier IS NULL OR NEW.carrier IN ('cex','ctt')) THEN
+      NEW.carrier := 'mrw';
+    ELSIF trk ~ '^[0-9]{16}$' AND (NEW.carrier IS NULL OR NEW.carrier = 'mrw') THEN
+      NEW.carrier := 'cex';
+    END IF;
     IF NEW.carrier IS NULL AND NEW.raw_json IS NOT NULL THEN
       tc := lower(COALESCE(substring(NEW.raw_json from '"tracking_company":"([^"]*)"'), '') || ' ' ||
                   COALESCE(substring(NEW.raw_json from '"tracking_url":"([^"]*)"'), ''));
@@ -423,6 +433,8 @@ await pool.query(`CREATE TRIGGER trg_orders_carrier BEFORE INSERT OR UPDATE ON o
 // Correos Express (16 dígitos): también los que MRW se quedó por error (MRW
 // nunca usa 16 dígitos solo numéricos) -- así MRW deja de consultarlos.
 await pool.query(`UPDATE orders SET carrier = 'cex', mrw_rejected = false WHERE (carrier IS NULL OR carrier = 'mrw') AND btrim(tracking_number) ~ '^[0-9]{16}$'`);
+// Seguimiento con formato MRW que se quedó otra agencia por lo que decía Shopify.
+await pool.query(`UPDATE orders SET carrier = 'mrw', mrw_rejected = false WHERE carrier IN ('cex','ctt') AND btrim(tracking_number) ~ '^[0-9]{5}[A-Za-z][0-9]{6}$'`);
 await pool.query(`UPDATE orders SET carrier = 'ctt' WHERE carrier IS NULL AND btrim(tracking_number) ~ '^[0-9]{18,26}$'`);
 await pool.query(`UPDATE orders SET carrier = 'mrw' WHERE carrier IS NULL AND btrim(tracking_number) ~ '^[0-9A-Za-z]{8,15}$'`);
 } catch (e) { console.warn("Trigger carrier:", e.message); }
