@@ -106,9 +106,17 @@ async function syncPlanFromStripe(userId, user) {
 // el mes en curso. Un cliente sin plan de pago activo no puede contratar uno
 // menor (se aprovecharía de los días gratis y luego pagaría un plan que no le
 // cubre). Devuelve { minimo, pedidos, mesPasado }.
+// Base: sin plan de pago activo (prueba acabada, vetado, nunca pagó) cuenta el
+// MES PASADO -- este mes puede tener pocos pedidos solo porque no ha estado
+// usando la app. Con plan de pago activo (bloqueado por pasarse este mes)
+// cuenta el MES ACTUAL.
 async function planMinimoUsuario(userId) {
+  const u = await db.get("SELECT plan_status FROM users WHERE id = $1", [userId]).catch(() => null);
+  const base = u?.plan_status === "active" ? "mes_actual" : "mes_pasado";
   let mesPasado = null, mesActual = 0;
-  try { mesPasado = await require("../utils/pedidos-mes-pasado").pedidosMesPasado(db, userId); } catch (e) {}
+  if (base === "mes_pasado") {
+    try { mesPasado = await require("../utils/pedidos-mes-pasado").pedidosMesPasado(db, userId); } catch (e) {}
+  }
   try {
     const r = await db.get(`
       SELECT COUNT(*) AS cnt FROM orders o
@@ -118,7 +126,7 @@ async function planMinimoUsuario(userId) {
   } catch (e) {}
   const pedidos = Math.max(mesPasado?.total || 0, mesActual);
   const minimo = ["starter", "growth", "pro", "business"].find(p => pedidos <= PLANS[p].order_limit) || "business";
-  return { minimo, pedidos, mesPasado, mesActual };
+  return { minimo, pedidos, mesPasado, mesActual, base };
 }
 
 // Error si un cliente sin plan de pago activo intenta contratar un plan menor
@@ -149,6 +157,23 @@ async function getMonthlyOrders(userId, billingCycleStart, plan, trialStartedAt,
   `, cycleStart ? [userId, cycleStart.toISOString()] : [userId]);
   return parseInt(countRow?.cnt || 0);
 }
+
+// GET /api/billing/plan-minimo — lo mismo que plan_minimo de /plan pero
+// esperando a Shopify todo lo necesario (/plan corta a los 6 s)
+router.get("/plan-minimo", auth, async (req, res) => {
+  if (req.user.role !== "cliente") return res.json({ plan_minimo: null });
+  try {
+    const m = await planMinimoUsuario(req.user.id);
+    const u = await db.get("SELECT plan_status FROM users WHERE id = $1", [req.user.id]);
+    res.json({
+      plan_minimo: m.minimo, plan_minimo_base: m.base,
+      orders_mes_pasado: m.mesPasado ? m.mesPasado.total : null,
+      mes_pasado_desde: m.mesPasado?.desde || null,
+      orders_mes_actual: m.mesActual,
+      plan_minimo_obligatorio: u?.plan_status !== "active",
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
 
 // GET /api/billing/plan — plan actual + uso mensual + bloqueo
 router.get("/plan", auth, async (req, res) => {
@@ -266,6 +291,7 @@ router.get("/plan", auth, async (req, res) => {
       orders_mes_pasado: minimoInfo?.mesPasado ? minimoInfo.mesPasado.total : null,
       mes_pasado_desde:  minimoInfo?.mesPasado?.desde || null,
       plan_minimo:       minimoInfo?.minimo || null,
+      plan_minimo_base:  minimoInfo?.base || null,
       // Solo obliga a quien no tiene plan de pago activo (ver errorPlanMenor)
       plan_minimo_obligatorio: !!minimoInfo && user?.plan_status !== "active",
       order_limit:      orderLimit,

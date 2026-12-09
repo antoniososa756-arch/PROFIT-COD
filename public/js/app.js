@@ -1316,10 +1316,16 @@ function updateOrderLimitBanner() {
     const desdeTxt = up.orders_desde
       ? `pedidos desde el ${new Date(up.orders_desde).toLocaleDateString("es-ES", { timeZone: "Europe/Madrid", day: "2-digit", month: "2-digit", year: "numeric" })}`
       : "todos los pedidos de la cuenta";
-    const _nomPlan = { starter: "Starter", growth: "Growth", pro: "Pro", business: "Business" };
-    const mesTxt = up.plan_minimo && _nomPlan[up.plan_minimo]
-      ? ` Por tus pedidos (${up.orders_mes_pasado != null ? `${Number(up.orders_mes_pasado).toLocaleString("es-ES")} el mes pasado, ` : ""}${Number(up.orders_mes_actual || 0).toLocaleString("es-ES")} este mes) te corresponde el plan ${_nomPlan[up.plan_minimo]}.`
-      : up.orders_mes_actual != null ? ` Este mes llevas ${Number(up.orders_mes_actual).toLocaleString("es-ES")} pedidos: elige el plan según esa cifra.` : "";
+    // Sin plan de pago: por el mes pasado (si aún no llegó de Shopify, se
+    // rellena al llegar). Con plan activo pasado de pedidos: por este mes.
+    const _mesPasadoPend = !up.plan_minimo && up.status !== "active";
+    const mesTxt = up.plan_minimo ? " " + textoPlanMinimo(up)
+      : (!_mesPasadoPend && up.orders_mes_actual != null) ? ` Este mes llevas ${Number(up.orders_mes_actual).toLocaleString("es-ES")} pedidos: elige el plan según esa cifra.` : "";
+    if (_mesPasadoPend) cargarPlanMinimo(up).then(m => {
+      const el = document.getElementById("order-limit-banner-text");
+      const t = textoPlanMinimo(m);
+      if (el && t && !el.textContent.includes(t)) el.textContent = el.textContent.replace(/ Actualiza a un plan de pago para continuar\.$/, "") + " " + t;
+    });
     if (textEl) textEl.textContent = up.is_lifetime_limit
       ? `⛔ Límite gratuito alcanzado (${used.toLocaleString("es-ES")} de ${limit.toLocaleString("es-ES")} pedidos · ${desdeTxt}). La app está bloqueada.${mesTxt || " Actualiza a un plan de pago para continuar."}`
       : `⛔ Límite de pedidos alcanzado (${used.toLocaleString("es-ES")} de ${limit.toLocaleString("es-ES")} · ${desdeTxt}). La app está bloqueada. El bloqueo no se levanta solo al renovar el mes — cambia a un plan superior para continuar.`;
@@ -2853,9 +2859,10 @@ if (id !== "plan" && currentUser.role !== "Administrador") {
             <div style="font-size:20px;font-weight:800;color:#fafafa;margin-bottom:8px;">${headline}</div>
             <div style="font-size:14px;color:#6b6b6b;max-width:460px;">${subline}</div>
           </div>
+          <div id="plan-req-minimo" style="display:none;padding:10px 16px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;font-size:13.5px;color:#14532d;max-width:560px;"></div>
           <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:8px;">
             ${planCards.map(p => `
-              <div style="border:2px solid ${p.color};border-radius:12px;padding:16px 20px;min-width:140px;text-align:left;">
+              <div data-plan-req="${p.key}" style="position:relative;border:2px solid ${p.color};border-radius:12px;padding:16px 20px;min-width:140px;text-align:left;">
                 <div style="font-size:11px;font-weight:700;color:${p.color};text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">${p.name}</div>
                 <div style="font-size:22px;font-weight:800;color:#fafafa;">${p.free ? "Gratis" : p.price+"€"}<span style="font-size:12px;font-weight:400;color:#6b6b6b;">${p.free ? "" : "/mes"}</span></div>
                 <div style="font-size:11px;color:#6b6b6b;margin-top:2px;">hasta ${p.limit} pedidos${p.lifetime ? " (de por vida)" : "/mes"}</div>
@@ -2866,6 +2873,22 @@ if (id !== "plan" && currentUser.role !== "Administrador") {
             <button onclick="setSection('plan')" style="padding:12px 32px;background:${up.had_trial ? "#22c55e" : "#fafafa"};color:${up.had_trial ? "#fff" : "#374151"};border:1px solid #374151;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;">Ver planes y activar</button>
           </div>
         </div>`;
+      // Plan que le corresponde por sus pedidos: aviso + tarjeta marcada y
+      // las menores apagadas
+      cargarPlanMinimo(up).then(m => {
+        const t = textoPlanMinimo(m);
+        const av = document.getElementById("plan-req-minimo");
+        if (!t || !av) return;
+        av.textContent = "📊 " + t;
+        av.style.display = "";
+        const orden = ["starter", "growth", "pro", "business"];
+        const iMin = orden.indexOf(m.plan_minimo);
+        document.querySelectorAll("[data-plan-req]").forEach(el => {
+          const i = orden.indexOf(el.dataset.planReq);
+          if (i < iMin) { el.style.opacity = ".35"; el.title = "No cubre tus pedidos mensuales"; }
+          if (i === iMin) { el.style.boxShadow = "0 0 0 4px " + el.style.borderColor.replace("rgb(", "rgba(").replace(")", ",.25)"); el.insertAdjacentHTML("afterbegin", `<span style="position:absolute;top:-10px;left:50%;transform:translateX(-50%);padding:1px 9px;border-radius:999px;background:${el.style.borderColor};color:#fff;font-size:10px;font-weight:700;white-space:nowrap;">Te corresponde</span>`); }
+        });
+      });
     }
     closeAllDrops();
     closeSearchDrop();
@@ -6645,6 +6668,9 @@ if (id === "plan") {
       if (!j.error) Object.assign(d, j);
     } catch {}
 
+    // Plan que le corresponde (si /plan no lo trajo por tardar Shopify)
+    if (!isAdmin && !d.plan_minimo) { const m = await cargarPlanMinimo(d); if (m) Object.assign(d, m); }
+
     const currentPlan = d.plan || "free";
     const expiresAt   = d.expires_at;
 
@@ -6679,7 +6705,7 @@ if (id === "plan") {
       const mesPasado = d.mes_pasado_desde ? new Date(new Date(d.mes_pasado_desde).getTime() + 12 * 3600 * 1000).toLocaleDateString("es-ES", { timeZone: "Europe/Madrid", month: "long" }) : "el mes pasado";
       const aviso = document.createElement("div");
       aviso.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 18px;margin-bottom:16px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;font-size:13px;color:#14532d;";
-      aviso.innerHTML = `📊 ${np != null ? `En ${mesPasado} tus tiendas tuvieron <b style="font-size:15px;">${np.toLocaleString("es-ES")}</b> pedido${np === 1 ? "" : "s"} y este mes ` : `Este mes (desde el 1 de ${mes}) `}llevas <b style="font-size:15px;">${n.toLocaleString("es-ES")}</b> pedido${n === 1 ? "" : "s"}.
+      aviso.innerHTML = `📊 ${(d.plan_minimo_base === "mes_pasado" && np != null) ? `En ${mesPasado} tus tiendas tuvieron <b style="font-size:15px;">${np.toLocaleString("es-ES")}</b> pedido${np === 1 ? "" : "s"}${n > np ? ` y este mes ya llevas <b>${n.toLocaleString("es-ES")}</b>` : ""}.` : `Este mes (desde el 1 de ${mes}) llevas <b style="font-size:15px;">${n.toLocaleString("es-ES")}</b> pedido${n === 1 ? "" : "s"}.`}
         El plan que te corresponde es <b style="color:${planColors[recomendado]};">${planNames[recomendado]}</b> (hasta ${PLAN_DEFS[recomendado].limit} pedidos/mes).${d.plan_minimo_obligatorio && recomendado !== "starter" ? " Los planes menores no cubren tus pedidos." : ""}`;
       banner?.insertAdjacentElement("afterend", aviso);
       const card = document.getElementById(`plan-card-${recomendado}`);
@@ -8722,6 +8748,38 @@ async function confirmarMiPassword() {
 }
 window.cambiarMiPassword = cambiarMiPassword;
 window.confirmarMiPassword = confirmarMiPassword;
+
+// Plan que le corresponde al cliente por sus pedidos (servidor: /plan-minimo).
+// Sin plan de pago activo va por el MES PASADO contado en Shopify; con plan
+// activo bloqueado por pasarse, por el mes actual. /plan ya lo trae si
+// Shopify contestó a tiempo; si no, se pide aquí (una vez por carga).
+const PLAN_NOMBRES_MIN = { starter: "Starter", growth: "Growth", pro: "Pro", business: "Business" };
+function cargarPlanMinimo(up) {
+  if (up?.plan_minimo) return Promise.resolve(up);
+  if (window.__planMinimoP) return window.__planMinimoP;
+  window.__planMinimoP = fetch(`${API_BASE}/api/billing/plan-minimo`, { headers: { Authorization: "Bearer " + getActiveToken() } })
+    .then(r => r.json()).then(j => {
+      if (j?.plan_minimo && window.__userPlan) Object.assign(window.__userPlan, j);
+      return j?.plan_minimo ? j : null;
+    })
+    .catch(() => null)
+    .finally(() => setTimeout(() => { window.__planMinimoP = null; }, 60000));
+  return window.__planMinimoP;
+}
+// "El mes pasado tus tiendas tuvieron X pedidos: te corresponde el plan Y" (o
+// "Este mes llevas X..." si va por el mes actual). "" si no hay datos.
+function textoPlanMinimo(m) {
+  if (!m?.plan_minimo || !PLAN_NOMBRES_MIN[m.plan_minimo]) return "";
+  const plan = PLAN_NOMBRES_MIN[m.plan_minimo];
+  const fmt = n => Number(n || 0).toLocaleString("es-ES");
+  if (m.plan_minimo_base === "mes_pasado" && m.orders_mes_pasado != null) {
+    const mes = m.mes_pasado_desde ? new Date(new Date(m.mes_pasado_desde).getTime() + 12 * 3600 * 1000).toLocaleDateString("es-ES", { timeZone: "Europe/Madrid", month: "long" }) : "";
+    const extra = Number(m.orders_mes_actual || 0) > Number(m.orders_mes_pasado) ? ` (y este mes ya llevas ${fmt(m.orders_mes_actual)})` : "";
+    return `El mes pasado${mes ? ` (${mes})` : ""} tus tiendas tuvieron ${fmt(m.orders_mes_pasado)} pedidos${extra}: te corresponde el plan ${plan}.`;
+  }
+  return `Este mes llevas ${fmt(m.orders_mes_actual)} pedidos: te corresponde el plan ${plan}.`;
+}
+window.cargarPlanMinimo = cargarPlanMinimo;
 
 // Botón "⟳ 6 meses" de Gestión de clientes: trae de Shopify los pedidos de
 // los últimos 6 meses de las tiendas del cliente (los que ya están no se tocan).
