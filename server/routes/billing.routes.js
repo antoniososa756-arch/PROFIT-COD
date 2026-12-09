@@ -603,6 +603,8 @@ router.post("/stripe/webhook", async (req, res) => {
            cycleStart, subId, parseInt(userId)]
         );
         console.log(`[STRIPE] Suscripción activada: user ${userId} → ${plan}`);
+        // Ponerle al día todo lo que no se sincronizó mientras no pagaba
+        require("../utils/puesta-al-dia").ponerAlDia(db, parseInt(userId, 10)).catch(e => console.error("[PUESTA AL DIA]", e.message));
       }
 
     } else if (event.type === "invoice.payment_succeeded") {
@@ -790,8 +792,10 @@ router.post("/paypal/capture", auth, async (req, res) => {
       const expiresAt  = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
       const cycleStart = now.toISOString();
       await db.run(
+        // plan_overage_locked = false: igual que con tarjeta (checkout de Stripe);
+        // si no, quien venía bloqueado por exceso seguía bloqueado tras pagar
         `UPDATE users SET plan = $1, plan_status = 'active', plan_expires_at = $2,
-         billing_cycle_start = $3 WHERE id = $4`,
+         billing_cycle_start = $3, plan_overage_locked = false WHERE id = $4`,
         [plan, expiresAt, cycleStart, req.user.id]
       );
       // Factura de ProfitCOD de este pago
@@ -803,6 +807,8 @@ router.post("/paypal/capture", auth, async (req, res) => {
           moneda: cap?.amount?.currency_code || "EUR", origen: "paypal", ref: `paypal:${cap?.id || orderID}`,
         });
       } catch (e) { console.warn("[FACTURAS] PayPal:", e.message); }
+      // Ponerle al día todo lo que no se sincronizó mientras no pagaba
+      require("../utils/puesta-al-dia").ponerAlDia(db, req.user.id).catch(e => console.error("[PUESTA AL DIA]", e.message));
       res.json({ ok: true, plan, expires_at: expiresAt });
     } else {
       res.status(400).json({ error: "Pago no completado", status: data.status });
