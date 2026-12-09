@@ -86,14 +86,27 @@ const CTT_JUSTIFICANTE_RE = /justificante de pago de reembolso|transferencia de 
 // los justificantes no siempre están en la bandeja de entrada (reglas,
 // archivados, carpetas propias...).
 const CARPETAS_EXCLUIDAS_USE = ["\\Sent", "\\Trash", "\\Junk", "\\Drafts"];
-const CARPETAS_EXCLUIDAS_RE = /sent|enviad|trash|papelera|spam|junk|draft|borrador|deleted|eliminad/i;
+// Solo nombres estándar COMPLETOS: antes bastaba con que el nombre CONTUVIERA
+// "enviad", "eliminad"... y una carpeta/etiqueta propia como "CEX enviados"
+// o "Pedidos eliminados" se saltaba con sus liquidaciones dentro.
+const CARPETAS_EXCLUIDAS_RE = /^(sent|sent items|sent mail|sent messages|enviados|enviado|elementos enviados|correo enviado|trash|papelera|deleted|deleted items|deleted messages|elementos eliminados|eliminados|spam|junk|junk e-mail|junk email|correo no deseado|bulk mail|drafts?|borradores?)$/i;
 
 async function carpetasALeer(client) {
   const lista = await client.list();
+  const seleccionable = (m) => !(m.flags && (m.flags.has ? m.flags.has("\\Noselect") : false));
+  // Gmail: cada ETIQUETA es una carpeta IMAP. Con muchas etiquetas había que
+  // recorrerlas todas (lento, se cortaba) y una etiqueta cuyo nombre llevara
+  // "enviados", "eliminados"... se saltaba entera. "Todos" (\All) tiene cada
+  // correo una sola vez, lleve las etiquetas que lleve (menos spam/papelera):
+  // se lee solo esa.
+  const todos = lista.find((m) => m.specialUse === "\\All" && seleccionable(m));
+  if (todos) return [todos.path];
   return lista
-    .filter((m) => !(m.flags && (m.flags.has ? m.flags.has("\\Noselect") : false)))
+    .filter(seleccionable)
     .filter((m) => !CARPETAS_EXCLUIDAS_USE.includes(m.specialUse))
-    .filter((m) => m.specialUse === "\\Inbox" || m.path.toUpperCase() === "INBOX" || !CARPETAS_EXCLUIDAS_RE.test(m.path))
+    // El nombre se mira solo en la carpeta final (no en la ruta entera): una
+    // carpeta propia "Clientes/Enviados CEX" no debe tapar a sus hermanas
+    .filter((m) => m.specialUse === "\\Inbox" || m.path.toUpperCase() === "INBOX" || !CARPETAS_EXCLUIDAS_RE.test(String(m.name || m.path.split(m.delimiter || "/").pop())))
     .map((m) => m.path);
 }
 
