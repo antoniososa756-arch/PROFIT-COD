@@ -4725,7 +4725,7 @@ if (id === "tiendas") {
         estado: imCex.connected ? { tipo: "ok", texto: "Conectado" } : { tipo: "off", texto: "Sin correo" },
         meta: imCex.connected
           ? [`Correo: <b>${escapeHtml(imCex.email || "")}</b>`, ultima(imCex)]
-          : ["Donde te llegan los correos de reembolsos@correosexpress.com"],
+          : ["Donde te llegan los «Documento de liquidación de reembolsos» de Correos Express"],
         actions: `<button class="btn-primary" onclick="gestionarReembolsos('cex')">⚙ ${imCex.connected ? "Gestionar" : "Conectar correo"}</button>` + (imCex.connected ? btnSync("cex") + `<button class="btn-secondary" onclick="buscarCorreosAgencia('cex')" title="Ver todos los correos de Correos Express que hay en el buzón">🔎 Buscar correos</button>` : ""),
       });
     window.__reeConectados = { gmail: !!gm.connected, mrw: !!imMrw.connected, ctt: !!imCtt.connected, cex: !!imCex.connected };
@@ -4785,7 +4785,7 @@ if (id === "tiendas") {
         alert(`Diagnóstico — se leyeron ${correos} correos pero ningún pedido coincide:\n\n${lineas}`);
       }
       if (!errores.length && ag === "cex" && correos === 0) {
-        if (confirm("No se encontró ninguna liquidación de Correos Express (remitente reembolsos@correosexpress.com, con ZIP adjunto) en el último año en el correo conectado.\n\n¿Quieres buscar TODOS los correos de Correos Express que hay en ese buzón para ver qué pasa?")) buscarCorreosAgencia("cex");
+        if (confirm("No se encontró ninguna liquidación de Correos Express (correo «Documento de liquidación de reembolsos» de Correos Express, con ZIP adjunto) en el último año en el correo conectado.\n\n¿Quieres buscar TODOS los correos de Correos Express que hay en ese buzón para ver qué pasa?")) buscarCorreosAgencia("cex");
       }
       if (!errores.length && ag === "ctt" && correos === 0) {
         alert("No se encontró ningún justificante de pago de CTT (remitente notificaciones@contact.cttexpress.com) en el último año, en ninguna carpeta del correo conectado.\n\nComprueba que es el correo donde te llegan los \"Transferencia de Reembolsos\" de CTT.");
@@ -4842,7 +4842,7 @@ if (id === "tiendas") {
       logo: INTEG_LOGOS[ag],
       title: ag === "mrw" ? "Correo para reembolsos MRW" : ag === "cex" ? "Correo para reembolsos Correos Express" : "Correo para reembolsos CTT",
       sub: ag === "mrw" ? "Donde MRW te envía los PDFs de liquidación COD"
-        : ag === "cex" ? "Donde Correos Express te envía las liquidaciones (reembolsos@correosexpress.com, ZIP con Excel)"
+        : ag === "cex" ? "Donde Correos Express te envía las liquidaciones (no-reply@correosexpress.com, ZIP con Excel)"
         : "Donde CTT te envía los justificantes de pago (notificaciones@contact.cttexpress.com)",
       bodyHtml: ag === "mrw" ? htmlGmailMRW() : htmlImapBlock(ag),
       onOpen: () => { if (ag === "mrw") { cargarConfigGmail(); cargarConfigIMAP("mrw"); } else cargarConfigIMAP(ag); },

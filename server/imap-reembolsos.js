@@ -133,7 +133,15 @@ async function syncIMAPForUser(db, cfg, { dias = 40 } = {}) {
       let lock;
       try { lock = await client.getMailboxLock(carpeta); } catch (e) { continue; }
       try {
-        const uids = (await client.search(criterio, { uid: true })) || [];
+        // Gmail: búsqueda nativa de Gmail (X-GM-RAW). El FROM de IMAP de Gmail
+        // va por palabras y "correosexpress" suelto puede no casar con
+        // no-reply@correosexpress.com (las liquidaciones llegan de ahí, no de
+        // reembolsos@). El diagnóstico "Buscar correos" usa lo mismo.
+        const esGmail = /^\[(gmail|google mail)\]/i.test(carpeta);
+        const uids = (cfg.agencia === "cex" && esGmail
+          ? await client.search({ gmailRaw: `from:correosexpress.com has:attachment after:${since.toISOString().slice(0, 10).replace(/-/g, "/")}` }, { uid: true }).catch(() => null)
+          : null)
+          || (await client.search(criterio, { uid: true })) || [];
         if (uids.length) r.carpetas.push({ carpeta, correos: uids.length });
         for (const uid of uids) {
           try {

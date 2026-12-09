@@ -1,6 +1,7 @@
 // server/cex-reembolsos.js — Liquidaciones de reembolsos de Correos Express.
 //
-// CEX las manda desde reembolsos@correosexpress.com con un ZIP adjunto
+// CEX las manda desde no-reply@correosexpress.com (antes se creía que desde
+// reembolsos@; se acepta cualquier @correosexpress) con un ZIP adjunto
 // (ej. "25092026_B14620001.zip") que contiene un Excel antiguo (.xls,
 // "DocLiqui" de Crystal Reports). Cada fila de envío trae:
 //   FECHA | Número Envío (16 dígitos) | Referencia (#CM2168) | DESTINO | Consig. | Reembolso
