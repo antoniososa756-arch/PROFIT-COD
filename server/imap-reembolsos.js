@@ -126,7 +126,7 @@ async function syncIMAPForUser(db, cfg, { dias = 40 } = {}) {
       : cfg.agencia === "cex"
         // Cualquier dirección de Correos Express (no solo reembolsos@): solo
         // cuenta si trae el Excel de liquidación con envíos (ver abajo)
-        ? { since, from: "correosexpress" }
+        ? { since, from: "correosexpress.com" }
         : { since, or: [{ from: "mrw.es" }, { from: "grupomrw.com" }] };
 
     for (const carpeta of await carpetasALeer(client)) {
@@ -168,7 +168,10 @@ ${(mail.html || "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ")}`;
               // Detalle por correo para el diagnóstico de la pantalla
               r.detalle.push({ asunto: mail.subject || "", fecha, carpeta, ...d });
             } else if (cfg.agencia === "cex") {
-              if (!from.includes("correosexpress")) continue;
+              // Cualquier remitente que termine en correosexpress.com
+              // (no-reply@, reembolsos@... o el que usen mañana)
+              const dirs = (mail.from?.value || []).map((v) => String(v.address || "").toLowerCase());
+              if (!dirs.some((d) => /@([a-z0-9-]+\.)*correosexpress\.com$/.test(d))) continue;
               const hojas = (mail.attachments || []).flatMap((a) => {
                 try { return hojasDeAdjunto(a.filename, a.content); } catch (e) { return []; }
               });
