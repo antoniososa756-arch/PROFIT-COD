@@ -831,6 +831,7 @@
     150px    /* Plan */
     70px     /* Ver (ojo) */
     180px    /* Días gratis (+7 / +15) */
+    110px    /* Pedidos (sincronizar 6 meses) */
     90px;    /* Estado */
   padding: 0 6px;
   align-items: center;
@@ -1138,14 +1139,15 @@ body.dark .sidebar .toggle span { color: #a1a1a1; }
 .client-row.client-head {
   display: grid;
   grid-template-columns:
-    2fr 1fr 1fr 150px 70px 180px 90px;
+    2fr 1fr 1fr 150px 70px 180px 110px 90px;
   align-items: center;
 }
 
 /* Centrado fino de columnas pequeñas */
 .client-row > div:nth-child(5),
 .client-row > div:nth-child(6),
-.client-row > div:nth-child(7) {
+.client-row > div:nth-child(7),
+.client-row > div:nth-child(8) {
   display: flex;
   justify-content: center;
   align-items: center;
@@ -2058,7 +2060,8 @@ input:focus {
   /* En móvil: Email, Plan, Días gratis y Estado */
   .client-row > div:nth-child(2),
   .client-row > div:nth-child(3),
-  .client-row > div:nth-child(5) { display: none !important; }
+  .client-row > div:nth-child(5),
+  .client-row > div:nth-child(7) { display: none !important; }
   .client-row > div { border-left: none !important; padding: 4px !important; }
   .clientes-plan-cards { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)) !important; }
 

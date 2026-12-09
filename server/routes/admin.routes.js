@@ -179,6 +179,26 @@ router.post("/users/:id/grant-free-days", auth, admin, async (req, res) => {
   } catch (e) { res.status(500).json({ error: "Error servidor" }); }
 });
 
+// POST /api/admin/users/:id/importar-historico — trae los pedidos de los
+// últimos 6 meses de las tiendas del cliente (ver utils/importar-historico.js).
+const _importando = new Set();
+router.post("/users/:id/importar-historico", auth, admin, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!id) return res.status(400).json({ error: "Usuario no válido" });
+  if (_importando.has(id)) return res.status(409).json({ error: "Ya se está sincronizando esta cuenta, espera a que termine" });
+  _importando.add(id);
+  try {
+    const target = await db.get("SELECT id, role FROM users WHERE id = $1", [id]);
+    if (!target) return res.status(404).json({ error: "Usuario no encontrado" });
+    if (target.role !== "cliente") return res.status(400).json({ error: "Solo cuentas de cliente" });
+    const r = await require("../utils/importar-historico").importarHistorico(db, id, 6);
+    console.log(`[HISTORICO] user ${id}:`, JSON.stringify(r));
+    res.json({ ok: true, ...r });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  } finally { _importando.delete(id); }
+});
+
 // POST /api/admin/users/:id/unlock-overage — concede 15 días de acceso completo
 // (sin importar cuántos pedidos tenga) a quien está bloqueado por superar el
 // límite de su plan. Es una gracia TEMPORAL, no un desbloqueo permanente:

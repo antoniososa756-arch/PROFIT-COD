@@ -3606,6 +3606,7 @@ if (id === "gestion-clientes") {
           <div>Plan</div>
           <div>Ver</div>
           <div>Días gratis</div>
+          <div>Pedidos</div>
           <div>Estado</div>
         </div>
 
@@ -3738,6 +3739,11 @@ if (id === "gestion-clientes") {
               ${u.role === "cliente" ? `<div style="display:inline-flex;gap:6px;"><button onclick="abrirModalDiasGratis(${u.id},'${escapeAttr(u.email)}',7)" title="Agregar 7 días gratis"
                 style="padding:5px 10px;font-size:11px;font-weight:600;border-radius:6px;border:1px solid #22c55e;background:transparent;color:#22c55e;cursor:pointer;font-family:inherit;white-space:nowrap;">+7 días</button><button onclick="abrirModalDiasGratis(${u.id},'${escapeAttr(u.email)}',15)" title="Agregar 15 días gratis"
                 style="padding:5px 10px;font-size:11px;font-weight:600;border-radius:6px;border:1px solid #22c55e;background:transparent;color:#22c55e;cursor:pointer;font-family:inherit;white-space:nowrap;">+15 días</button></div>` : `<span style="color:#a1a1a1;font-size:12px;">—</span>`}
+            </div>
+
+            <div style="text-align:center;">
+              ${u.role === "cliente" ? `<button id="hist-btn-${u.id}" onclick="importarHistoricoCliente(${u.id},'${escapeAttr(u.email)}')" title="Traer de Shopify los pedidos de los últimos 6 meses de sus tiendas"
+                style="padding:5px 10px;font-size:11px;font-weight:600;border-radius:6px;border:1px solid #3b82f6;background:transparent;color:#3b82f6;cursor:pointer;font-family:inherit;white-space:nowrap;">⟳ 6 meses</button>` : `<span style="color:#a1a1a1;font-size:12px;">—</span>`}
             </div>
 
             ${u.role !== "admin" ? `
@@ -8705,6 +8711,45 @@ async function confirmarMiPassword() {
 }
 window.cambiarMiPassword = cambiarMiPassword;
 window.confirmarMiPassword = confirmarMiPassword;
+
+// Botón "⟳ 6 meses" de Gestión de clientes: trae de Shopify los pedidos de
+// los últimos 6 meses de las tiendas del cliente (los que ya están no se tocan).
+async function importarHistoricoCliente(userId, email) {
+  if (!confirm(`${email}
+
+¿Traer los pedidos de los últimos 6 meses de sus tiendas de Shopify?
+
+Los pedidos que ya tiene no se tocan; solo se añaden los que faltan. Puede tardar unos minutos.`)) return;
+  const btn = document.getElementById("hist-btn-" + userId);
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ Trayendo…"; }
+  showToast("⏳ Sincronizando 6 meses", email + " — puede tardar unos minutos", "#3b82f6");
+  try {
+    const r = await fetch(`${API_BASE}/api/admin/users/${userId}/importar-historico`, { method: "POST", headers: { Authorization: "Bearer " + getActiveToken() } });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || "Error");
+    if (!d.tiendas?.length) { alert(`${email}
+
+No tiene tiendas activas conectadas.`); return; }
+    const fecha = x => x ? new Date(x).toLocaleDateString("es-ES") : "—";
+    const lineas = d.tiendas.map(t => {
+      let l = `• ${t.tienda}: ${t.nuevos} pedidos nuevos (${t.revisados} revisados, el más antiguo del ${fecha(t.mas_antiguo)})`;
+      if (t.error) l += `
+   ⚠ ${t.error}`;
+      if (t.permiso_todos === false) l += `
+   ⚠ Su app de Shopify no tiene el permiso "read_all_orders": Shopify solo deja ver los últimos 60 días. Hay que añadir ese permiso a la app y volver a pulsar.`;
+      return l;
+    });
+    alert(`${email}
+Pedidos desde el ${fecha(d.desde)}:
+
+${lineas.join("\n")}`);
+  } catch (e) {
+    alert("No se pudo sincronizar: " + e.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "⟳ 6 meses"; }
+  }
+}
+window.importarHistoricoCliente = importarHistoricoCliente;
 
 function abrirModalDiasGratis(userId, email, dias = 15) {
   const old = document.querySelector(".modal-bg");
