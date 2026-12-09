@@ -4726,7 +4726,7 @@ if (id === "tiendas") {
         meta: imCex.connected
           ? [`Correo: <b>${escapeHtml(imCex.email || "")}</b>`, ultima(imCex)]
           : ["Donde te llegan los «Documento de liquidación de reembolsos» de Correos Express"],
-        actions: `<button class="btn-primary" onclick="gestionarReembolsos('cex')">⚙ ${imCex.connected ? "Gestionar" : "Conectar correo"}</button>` + (imCex.connected ? btnSync("cex") + `<button class="btn-secondary" onclick="buscarCorreosAgencia('cex')" title="Ver todos los correos de Correos Express que hay en el buzón">🔎 Buscar correos</button>` : ""),
+        actions: `<button class="btn-primary" onclick="gestionarReembolsos('cex')">⚙ ${imCex.connected ? "Gestionar" : "Conectar correo"}</button>` + (imCex.connected ? btnSync("cex") : ""),
       });
     window.__reeConectados = { gmail: !!gm.connected, mrw: !!imMrw.connected, ctt: !!imCtt.connected, cex: !!imCex.connected };
   }
