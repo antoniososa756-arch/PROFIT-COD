@@ -2,7 +2,7 @@
 // Gmail, Outlook...), uno por agencia (?agencia=mrw|ctt). Ver
 // server/imap-reembolsos.js.
 const express = require("express");
-const { AGENCIAS, ensureImapTable, imapHostFor, probarConexionIMAP, syncIMAPForUser } = require("../imap-reembolsos");
+const { AGENCIAS, ensureImapTable, imapHostFor, probarConexionIMAP, syncIMAPForUser, diagnosticoIMAP } = require("../imap-reembolsos");
 const router = express.Router();
 
 router.use(async (req, res, next) => {
@@ -79,6 +79,18 @@ router.post("/sync", async (req, res) => {
     const cfg = await req.db.get("SELECT * FROM mail_imap_cuentas WHERE user_id = $1 AND agencia = $2", [req.user.id, req.agencia]);
     if (!cfg) return res.status(400).json({ error: "No hay correo conectado" });
     res.json({ ok: true, ...(await syncIMAPForUser(req.db, cfg, { dias: 365 })) });
+  } catch (e) {
+    res.status(500).json({ error: e.responseText || e.message });
+  }
+});
+
+// GET /api/imap/diagnostico?agencia= — qué correos de la agencia hay en el
+// buzón (filtro amplio, sin marcar nada). Ver diagnosticoIMAP.
+router.get("/diagnostico", async (req, res) => {
+  try {
+    const cfg = await req.db.get("SELECT * FROM mail_imap_cuentas WHERE user_id = $1 AND agencia = $2", [req.user.id, req.agencia]);
+    if (!cfg) return res.status(400).json({ error: "No hay correo conectado" });
+    res.json(await diagnosticoIMAP(cfg, { dias: 365 }));
   } catch (e) {
     res.status(500).json({ error: e.responseText || e.message });
   }

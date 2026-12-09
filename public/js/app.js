@@ -4726,7 +4726,7 @@ if (id === "tiendas") {
         meta: imCex.connected
           ? [`Correo: <b>${escapeHtml(imCex.email || "")}</b>`, ultima(imCex)]
           : ["Donde te llegan los correos de reembolsos@correosexpress.com"],
-        actions: `<button class="btn-primary" onclick="gestionarReembolsos('cex')">⚙ ${imCex.connected ? "Gestionar" : "Conectar correo"}</button>` + (imCex.connected ? btnSync("cex") : ""),
+        actions: `<button class="btn-primary" onclick="gestionarReembolsos('cex')">⚙ ${imCex.connected ? "Gestionar" : "Conectar correo"}</button>` + (imCex.connected ? btnSync("cex") + `<button class="btn-secondary" onclick="buscarCorreosAgencia('cex')" title="Ver todos los correos de Correos Express que hay en el buzón">🔎 Buscar correos</button>` : ""),
       });
     window.__reeConectados = { gmail: !!gm.connected, mrw: !!imMrw.connected, ctt: !!imCtt.connected, cex: !!imCex.connected };
   }
@@ -4785,7 +4785,7 @@ if (id === "tiendas") {
         alert(`Diagnóstico — se leyeron ${correos} correos pero ningún pedido coincide:\n\n${lineas}`);
       }
       if (!errores.length && ag === "cex" && correos === 0) {
-        alert("No se encontró ninguna liquidación de Correos Express (remitente reembolsos@correosexpress.com, con ZIP adjunto) en el último año, en ninguna carpeta del correo conectado.\n\nComprueba que es el correo donde te llegan.");
+        if (confirm("No se encontró ninguna liquidación de Correos Express (remitente reembolsos@correosexpress.com, con ZIP adjunto) en el último año en el correo conectado.\n\n¿Quieres buscar TODOS los correos de Correos Express que hay en ese buzón para ver qué pasa?")) buscarCorreosAgencia("cex");
       }
       if (!errores.length && ag === "ctt" && correos === 0) {
         alert("No se encontró ningún justificante de pago de CTT (remitente notificaciones@contact.cttexpress.com) en el último año, en ninguna carpeta del correo conectado.\n\nComprueba que es el correo donde te llegan los \"Transferencia de Reembolsos\" de CTT.");
@@ -4796,6 +4796,47 @@ if (id === "tiendas") {
     }
     renderReembolsoCards();
   };
+  // Diagnóstico: todos los correos de la agencia en el buzón (cualquier
+  // dirección del dominio, con o sin adjunto), sin marcar nada
+  window.buscarCorreosAgencia = async function(ag) {
+    document.getElementById("imap-diag")?.remove();
+    const m = document.createElement("div");
+    m.id = "imap-diag";
+    m.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;";
+    m.innerHTML = `<div style="background:var(--card,#fff);color:var(--text,#111);border-radius:12px;width:860px;max-width:100%;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid var(--border,#e5e7eb);">
+        <b>Correos de ${ag === "cex" ? "Correos Express" : ag.toUpperCase()} en el buzón</b>
+        <span><button id="imap-diag-copy" class="btn-secondary" disabled>Copiar</button> <button class="btn-secondary" onclick="document.getElementById('imap-diag').remove()">Cerrar</button></span>
+      </div>
+      <div id="imap-diag-out" style="padding:14px 18px;overflow:auto;font-size:12.5px;">⏳ Buscando en el correo… (puede tardar 1-2 minutos)</div>
+    </div>`;
+    document.body.appendChild(m);
+    const out = document.getElementById("imap-diag-out");
+    try {
+      const r = await fetch(`${API_BASE}/api/imap/diagnostico?agencia=${ag}`, { headers: { Authorization: "Bearer " + getActiveToken() } });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Error");
+      const e = escapeHtml;
+      const carpetasCon = (d.carpetas || []).filter(c => c.correos);
+      out.innerHTML = `
+        <div style="margin-bottom:10px;">Buzón <b>${e(d.correo)}</b> (${e(d.servidor)}) · buscado: ${e(d.buscado)}</div>
+        <div style="margin-bottom:10px;font-size:14px;"><b>${d.total}</b> correo${d.total === 1 ? "" : "s"} encontrado${d.total === 1 ? "" : "s"}${carpetasCon.length ? " en: " + carpetasCon.map(c => `${e(c.carpeta)} (${c.correos})`).join(", ") : ""}</div>
+        ${d.total ? `<table style="width:100%;border-collapse:collapse;font-size:12px;">
+          <tr style="text-align:left;color:var(--muted);"><th style="padding:5px;">Fecha</th><th style="padding:5px;">De</th><th style="padding:5px;">Asunto</th><th style="padding:5px;">Adjuntos</th><th style="padding:5px;">Carpeta</th></tr>
+          ${d.correos.map(c => `<tr style="border-top:1px solid var(--border,#e5e7eb);">
+            <td style="padding:5px;white-space:nowrap;">${e(c.fecha || "")}</td>
+            <td style="padding:5px;">${e(c.de)}</td>
+            <td style="padding:5px;">${e(c.asunto)}</td>
+            <td style="padding:5px;">${c.adjuntos.length ? c.adjuntos.map(a => e(a.nombre)).join("<br>") : '<span style="color:#dc2626;">sin adjunto</span>'}</td>
+            <td style="padding:5px;">${e(c.carpeta)}</td></tr>`).join("")}
+        </table>` : `<div style="color:#dc2626;">No hay ningún correo de Correos Express en este buzón en el último año (tampoco en spam ni en la papelera). Las liquidaciones deben de llegar a otro correo.</div>`}
+        <div style="margin-top:10px;color:var(--muted);font-size:11.5px;">Carpetas revisadas: ${(d.carpetas || []).map(c => e(c.carpeta)).join(", ")}</div>`;
+      const b = document.getElementById("imap-diag-copy");
+      b.disabled = false;
+      b.onclick = () => { navigator.clipboard.writeText(JSON.stringify(d, null, 2)).then(() => { b.textContent = "✓ Copiado"; }); };
+    } catch (err) { out.textContent = "Error: " + err.message; }
+  };
+
   window.gestionarReembolsos = function(ag) {
     abrirModalIntegracion({
       logo: INTEG_LOGOS[ag],

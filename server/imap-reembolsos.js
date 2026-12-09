@@ -124,7 +124,9 @@ async function syncIMAPForUser(db, cfg, { dias = 40 } = {}) {
     const criterio = cfg.agencia === "ctt"
       ? { since, from: CTT_REMITENTE }
       : cfg.agencia === "cex"
-        ? { since, from: CEX_REMITENTE }
+        // Cualquier dirección de Correos Express (no solo reembolsos@): solo
+        // cuenta si trae el Excel de liquidación con envíos (ver abajo)
+        ? { since, from: "correosexpress" }
         : { since, or: [{ from: "mrw.es" }, { from: "grupomrw.com" }] };
 
     for (const carpeta of await carpetasALeer(client)) {
@@ -158,7 +160,7 @@ ${(mail.html || "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ")}`;
               // Detalle por correo para el diagnóstico de la pantalla
               r.detalle.push({ asunto: mail.subject || "", fecha, carpeta, ...d });
             } else if (cfg.agencia === "cex") {
-              if (!from.includes(CEX_REMITENTE)) continue;
+              if (!from.includes("correosexpress")) continue;
               const hojas = (mail.attachments || []).flatMap((a) => {
                 try { return hojasDeAdjunto(a.filename, a.content); } catch (e) { return []; }
               });
@@ -205,4 +207,71 @@ ${(mail.html || "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ")}`;
   return r;
 }
 
-module.exports = { AGENCIAS, ensureImapTable, imapHostFor, probarConexionIMAP, syncIMAPForUser };
+// Diagnóstico ("Buscar correos"): qué correos de la agencia hay en el buzón,
+// con un filtro amplio (cualquier dirección del dominio, cualquier asunto,
+// con o sin adjunto), en TODAS las carpetas, sin marcar nada. Sirve para ver
+// por qué la sincronización no encuentra liquidaciones.
+const DOMINIO_AGENCIA = { cex: "correosexpress", ctt: "cttexpress", mrw: "mrw" };
+function adjuntosDe(estructura) {
+  const out = [];
+  (function rec(n) {
+    if (!n) return;
+    const nombre = n.dispositionParameters?.filename || n.parameters?.name || null;
+    if (nombre || n.disposition === "attachment") out.push({ nombre: nombre || "(sin nombre)", tipo: n.type, tamano: n.size || null });
+    (n.childNodes || []).forEach(rec);
+  })(estructura);
+  return out;
+}
+async function diagnosticoIMAP(cfg, { dias = 365 } = {}) {
+  const client = nuevoCliente(cfg);
+  const dominio = DOMINIO_AGENCIA[cfg.agencia] || cfg.agencia;
+  const since = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
+  const out = { correo: cfg.email, servidor: cfg.host, buscado: `remitente que contenga "${dominio}" desde ${since.toISOString().slice(0, 10)}`, carpetas: [], correos: [], total: 0 };
+  await client.connect();
+  try {
+    const lista = await client.list();
+    const esGmail = lista.some((m) => m.specialUse === "\\All");
+    out.carpetas_que_lee_la_sincronizacion = await carpetasALeer(client);
+    const vistos = new Set();
+    // Gmail: "Todos" tiene todo lo etiquetado; se miran también Spam y
+    // Papelera (por si están ahí). Sin recorrer cada etiqueta (lento).
+    const aMirar = esGmail ? lista.filter((m) => ["\\All", "\\Junk", "\\Trash"].includes(m.specialUse)) : lista;
+    for (const m of aMirar) {
+      const noSel = m.flags && (m.flags.has ? m.flags.has("\\Noselect") : false);
+      if (noSel) continue;
+      let lock;
+      try { lock = await client.getMailboxLock(m.path); } catch (e) { out.carpetas.push({ carpeta: m.path, error: e.message }); continue; }
+      try {
+        let uids = [];
+        try {
+          uids = (await client.search(esGmail ? { gmailRaw: `from:${dominio} after:${since.toISOString().slice(0, 10).replace(/-/g, "/")}` } : { since, from: dominio }, { uid: true })) || [];
+        } catch (e) {
+          uids = (await client.search({ since, from: dominio }, { uid: true }).catch(() => [])) || [];
+        }
+        out.carpetas.push({ carpeta: m.path, especial: m.specialUse || null, correos: uids.length });
+        for (const uid of uids.slice(-60)) {
+          try {
+            const msg = await client.fetchOne(String(uid), { envelope: true, bodyStructure: true }, { uid: true });
+            const id = msg?.envelope?.messageId || `${m.path}#${uid}`;
+            if (vistos.has(id)) continue;
+            vistos.add(id);
+            out.total++;
+            if (out.correos.length < 40) out.correos.push({
+              carpeta: m.path,
+              fecha: msg?.envelope?.date ? new Date(msg.envelope.date).toISOString().slice(0, 16).replace("T", " ") : null,
+              de: (msg?.envelope?.from || []).map((f) => f.address).join(", "),
+              asunto: msg?.envelope?.subject || "",
+              adjuntos: adjuntosDe(msg?.bodyStructure),
+            });
+          } catch (e) {}
+        }
+      } finally { lock.release(); }
+    }
+  } finally {
+    await client.logout().catch(() => {});
+  }
+  out.correos.sort((x, y) => String(y.fecha).localeCompare(String(x.fecha)));
+  return out;
+}
+
+module.exports = { AGENCIAS, ensureImapTable, imapHostFor, probarConexionIMAP, syncIMAPForUser, diagnosticoIMAP };
