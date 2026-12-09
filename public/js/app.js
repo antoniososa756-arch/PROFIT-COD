@@ -1316,7 +1316,10 @@ function updateOrderLimitBanner() {
     const desdeTxt = up.orders_desde
       ? `pedidos desde el ${new Date(up.orders_desde).toLocaleDateString("es-ES", { timeZone: "Europe/Madrid", day: "2-digit", month: "2-digit", year: "numeric" })}`
       : "todos los pedidos de la cuenta";
-    const mesTxt = up.orders_mes_actual != null ? ` Este mes llevas ${Number(up.orders_mes_actual).toLocaleString("es-ES")} pedidos: elige el plan según esa cifra.` : "";
+    const _nomPlan = { starter: "Starter", growth: "Growth", pro: "Pro", business: "Business" };
+    const mesTxt = up.plan_minimo && _nomPlan[up.plan_minimo]
+      ? ` Por tus pedidos (${up.orders_mes_pasado != null ? `${Number(up.orders_mes_pasado).toLocaleString("es-ES")} el mes pasado, ` : ""}${Number(up.orders_mes_actual || 0).toLocaleString("es-ES")} este mes) te corresponde el plan ${_nomPlan[up.plan_minimo]}.`
+      : up.orders_mes_actual != null ? ` Este mes llevas ${Number(up.orders_mes_actual).toLocaleString("es-ES")} pedidos: elige el plan según esa cifra.` : "";
     if (textEl) textEl.textContent = up.is_lifetime_limit
       ? `⛔ Límite gratuito alcanzado (${used.toLocaleString("es-ES")} de ${limit.toLocaleString("es-ES")} pedidos · ${desdeTxt}). La app está bloqueada.${mesTxt || " Actualiza a un plan de pago para continuar."}`
       : `⛔ Límite de pedidos alcanzado (${used.toLocaleString("es-ES")} de ${limit.toLocaleString("es-ES")} · ${desdeTxt}). La app está bloqueada. El bloqueo no se levanta solo al renovar el mes — cambia a un plan superior para continuar.`;
@@ -6667,12 +6670,17 @@ if (id === "plan") {
     // para elegir plan; el aviso de límite puede contar otro periodo)
     if (d.orders_mes_actual != null && !isAdmin) {
       const n = Number(d.orders_mes_actual) || 0;
-      const recomendado = ["starter", "growth", "pro", "business"].find(p => n <= PLAN_ORDER_LIMIT[p]) || "business";
+      // Mes pasado contado en Shopify en sus tiendas (servidor): el plan va por
+      // la cifra mayor entre el mes pasado y el actual
+      const np = d.orders_mes_pasado != null ? Number(d.orders_mes_pasado) || 0 : null;
+      const recomendado = (d.plan_minimo && PLAN_ORDER_LIMIT[d.plan_minimo]) ? d.plan_minimo
+        : (["starter", "growth", "pro", "business"].find(p => Math.max(n, np || 0) <= PLAN_ORDER_LIMIT[p]) || "business");
       const mes = new Date().toLocaleDateString("es-ES", { timeZone: "Europe/Madrid", month: "long" });
+      const mesPasado = d.mes_pasado_desde ? new Date(new Date(d.mes_pasado_desde).getTime() + 12 * 3600 * 1000).toLocaleDateString("es-ES", { timeZone: "Europe/Madrid", month: "long" }) : "el mes pasado";
       const aviso = document.createElement("div");
       aviso.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 18px;margin-bottom:16px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;font-size:13px;color:#14532d;";
-      aviso.innerHTML = `📊 Este mes (desde el 1 de ${mes}) llevas <b style="font-size:15px;">${n.toLocaleString("es-ES")}</b> pedido${n === 1 ? "" : "s"}.
-        El plan que te corresponde es <b style="color:${planColors[recomendado]};">${planNames[recomendado]}</b> (hasta ${PLAN_DEFS[recomendado].limit} pedidos/mes).`;
+      aviso.innerHTML = `📊 ${np != null ? `En ${mesPasado} tus tiendas tuvieron <b style="font-size:15px;">${np.toLocaleString("es-ES")}</b> pedido${np === 1 ? "" : "s"} y este mes ` : `Este mes (desde el 1 de ${mes}) `}llevas <b style="font-size:15px;">${n.toLocaleString("es-ES")}</b> pedido${n === 1 ? "" : "s"}.
+        El plan que te corresponde es <b style="color:${planColors[recomendado]};">${planNames[recomendado]}</b> (hasta ${PLAN_DEFS[recomendado].limit} pedidos/mes).${d.plan_minimo_obligatorio && recomendado !== "starter" ? " Los planes menores no cubren tus pedidos." : ""}`;
       banner?.insertAdjacentElement("afterend", aviso);
       const card = document.getElementById(`plan-card-${recomendado}`);
       if (card && !card.querySelector(".plan-recomendado")) {
@@ -6758,7 +6766,10 @@ if (id === "plan") {
       const canTrial  = p === "starter" && !d.had_trial && d.status !== "active" && d.status !== "trial";
       // Bloqueado por exceso de pedidos: un plan con límite igual o menor al
       // que ya superó no lo desbloquea -- no tiene sentido ofrecérselo.
-      const uselessIfBlocked = d.is_blocked && PLAN_ORDER_LIMIT[p] <= (PLAN_ORDER_LIMIT[currentPlan] || 0);
+      // Sin plan de pago activo: no puede contratar un plan menor que el que le
+      // corresponde por sus pedidos (el servidor también lo rechaza)
+      const menorQueMinimo = !!d.plan_minimo_obligatorio && !!PLAN_ORDER_LIMIT[d.plan_minimo] && PLAN_ORDER_LIMIT[p] < PLAN_ORDER_LIMIT[d.plan_minimo];
+      const uselessIfBlocked = menorQueMinimo || (d.is_blocked && PLAN_ORDER_LIMIT[p] <= (PLAN_ORDER_LIMIT[currentPlan] || 0));
       actDiv.innerHTML = `
         <div style="display:flex;flex-direction:column;gap:8px;position:relative;">
           ${isCurrent ? `<div style="text-align:center;padding:7px;background:rgba(34,197,94,.08);border-radius:8px;font-size:12px;font-weight:700;color:#22c55e;">✓ Plan actual${d.status === "trial" ? " (prueba)" : ""}</div>` : ""}
@@ -6780,7 +6791,7 @@ if (id === "plan") {
             Suscribirse
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
           </button>` : ""}
-          ${uselessIfBlocked ? `<div style="text-align:center;font-size:11px;color:#a1a1a1;padding:6px 0;">No te desbloquea (límite igual o menor)</div>` : ""}
+          ${uselessIfBlocked ? `<div style="text-align:center;font-size:11px;color:#a1a1a1;padding:6px 0;">${menorQueMinimo ? "No cubre tus pedidos mensuales" : "No te desbloquea (límite igual o menor)"}</div>` : ""}
           <div id="payment-menu-${p}" style="display:none;position:absolute;bottom:calc(100% + 6px);left:0;right:0;background:#111827;border:1px solid #374151;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:8px;z-index:100;">
             <button onclick="pagarStripe('${p}')"
               style="width:100%;padding:9px 12px;background:#1f2937;border:1px solid #374151;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:8px;color:#fafafa;margin-bottom:6px;">

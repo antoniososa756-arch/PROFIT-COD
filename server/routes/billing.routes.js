@@ -101,6 +101,36 @@ async function syncPlanFromStripe(userId, user) {
   }
 }
 
+// Plan mínimo según pedidos: el más pequeño cuyo límite cubre la cifra mayor
+// entre el mes pasado (contado en Shopify, ver utils/pedidos-mes-pasado.js) y
+// el mes en curso. Un cliente sin plan de pago activo no puede contratar uno
+// menor (se aprovecharía de los días gratis y luego pagaría un plan que no le
+// cubre). Devuelve { minimo, pedidos, mesPasado }.
+async function planMinimoUsuario(userId) {
+  let mesPasado = null, mesActual = 0;
+  try { mesPasado = await require("../utils/pedidos-mes-pasado").pedidosMesPasado(db, userId); } catch (e) {}
+  try {
+    const r = await db.get(`
+      SELECT COUNT(*) AS cnt FROM orders o
+      WHERE (o.shop_id IN (SELECT id FROM shops WHERE user_id = $1) OR (SELECT shop_domain FROM shops WHERE id = o.shop_id) IN (SELECT shop_domain FROM shops WHERE user_id = $1 AND status <> 'deleted'))
+        AND (o.created_at::timestamptz AT TIME ZONE 'Europe/Madrid') >= date_trunc('month', now() AT TIME ZONE 'Europe/Madrid')`, [userId]);
+    mesActual = parseInt(r?.cnt || 0);
+  } catch (e) {}
+  const pedidos = Math.max(mesPasado?.total || 0, mesActual);
+  const minimo = ["starter", "growth", "pro", "business"].find(p => pedidos <= PLANS[p].order_limit) || "business";
+  return { minimo, pedidos, mesPasado, mesActual };
+}
+
+// Error si un cliente sin plan de pago activo intenta contratar un plan menor
+// que el que le corresponde por sus pedidos. null = puede.
+async function errorPlanMenor(userId, plan) {
+  const u = await db.get("SELECT role, plan_status FROM users WHERE id = $1", [userId]);
+  if (!u || u.role !== "cliente" || u.plan_status === "active") return null;
+  const { minimo, pedidos } = await planMinimoUsuario(userId);
+  if (PLANS[plan].order_limit >= PLANS[minimo].order_limit) return null;
+  return `Con ${pedidos.toLocaleString("es-ES")} pedidos al mes te corresponde como mínimo el plan ${PLANS[minimo].name} (hasta ${PLANS[minimo].order_limit.toLocaleString("es-ES")} pedidos/mes).`;
+}
+
 // Contar pedidos desde que arrancó el ciclo de facturación actual (no desde el día 1 del mes,
 // así los pedidos del período de prueba no cuentan contra el límite del plan de pago).
 // Starter SOLO es un tope de por vida (sus primeros 120 pedidos) MIENTRAS está en
@@ -158,6 +188,14 @@ router.get("/plan", auth, async (req, res) => {
     const ordersDesde = (planKey === "starter" && user?.plan_status === "trial")
       ? (user?.trial_started_at || null)
       : getEffectiveCycleStart(user?.billing_cycle_start).toISOString();
+    // Pedidos del mes pasado (Shopify) y plan mínimo que le corresponde
+    let minimoInfo = null;
+    // Como mucho 6 s: si Shopify tarda, la cuenta sigue en segundo plano y la
+    // siguiente carga ya la tiene (caché de 1 h)
+    if (req.user.role === "cliente") {
+      const pm = planMinimoUsuario(req.user.id).catch(() => null);
+      minimoInfo = await Promise.race([pm, new Promise(r => setTimeout(() => r(null), 6000))]);
+    }
     if (planInfo && req.user.role !== "admin") {
       monthlyOrders = await getMonthlyOrders(req.user.id, user?.billing_cycle_start, planKey, user?.trial_started_at, user?.plan_status);
     }
@@ -225,6 +263,11 @@ router.get("/plan", auth, async (req, res) => {
       // cuenta, sin fecha de inicio de prueba): se muestra en el aviso.
       orders_desde:     ordersDesde,
       orders_mes_actual: ordersMesActual,
+      orders_mes_pasado: minimoInfo?.mesPasado ? minimoInfo.mesPasado.total : null,
+      mes_pasado_desde:  minimoInfo?.mesPasado?.desde || null,
+      plan_minimo:       minimoInfo?.minimo || null,
+      // Solo obliga a quien no tiene plan de pago activo (ver errorPlanMenor)
+      plan_minimo_obligatorio: !!minimoInfo && user?.plan_status !== "active",
       order_limit:      orderLimit,
       is_blocked:       isBlocked,
       is_lifetime_limit: isLifetimeLimit,
@@ -306,6 +349,10 @@ router.get("/invoice-preview", auth, async (req, res) => {
 router.post("/stripe/create-session", auth, async (req, res) => {
   const { plan } = req.body;
   if (!PLANS[plan]) return res.status(400).json({ error: "Plan inválido" });
+  try {
+    const errMin = await errorPlanMenor(req.user.id, plan);
+    if (errMin) return res.status(400).json({ error: errMin });
+  } catch (e) {}
 
   const cfg = await getPaymentConfig();
   if (!cfg.stripeSecretKey) return res.status(503).json({ error: "Stripe no configurado" });
@@ -676,6 +723,10 @@ async function getPayPalToken() {
 router.post("/paypal/create-order", auth, async (req, res) => {
   const { plan } = req.body;
   if (!PLANS[plan]) return res.status(400).json({ error: "Plan inválido" });
+  try {
+    const errMin = await errorPlanMenor(req.user.id, plan);
+    if (errMin) return res.status(400).json({ error: errMin });
+  } catch (e) {}
   try {
     const { token, base } = await getPayPalToken();
     const r = await fetch(`${base}/v2/checkout/orders`, {
