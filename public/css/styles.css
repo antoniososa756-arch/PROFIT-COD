@@ -828,11 +828,11 @@
     2fr      /* Email */
     1fr      /* Contraseña */
     1fr      /* Rol */
-    130px    /* Plan */
+    150px    /* Plan */
     70px     /* Ver (ojo) */
-    120px    /* Días gratis */
-    80px;    /* Estado */
-  padding: 14px 18px;
+    180px    /* Días gratis (+7 / +15) */
+    90px;    /* Estado */
+  padding: 0 6px;
   align-items: center;
   border-bottom: 1px solid var(--border);
   font-size: 14px;
@@ -1138,7 +1138,7 @@ body.dark .sidebar .toggle span { color: #a1a1a1; }
 .client-row.client-head {
   display: grid;
   grid-template-columns:
-    2fr 1fr 1fr 130px 70px 120px 80px;
+    2fr 1fr 1fr 150px 70px 180px 90px;
   align-items: center;
 }
 
@@ -1150,6 +1150,27 @@ body.dark .sidebar .toggle span { color: #a1a1a1; }
   justify-content: center;
   align-items: center;
 }
+/* Líneas verticales entre columnas: cada celda ocupa todo el alto de la
+   fila con su separador a la izquierda, así cada botón queda en su columna */
+.client-row > div {
+  align-self: stretch;
+  padding: 12px 12px;
+  min-width: 0;
+  border-left: 1px solid var(--border);
+}
+.client-row > div:first-child { border-left: none; }
+.client-row > div:nth-child(1),
+.client-row > div:nth-child(3),
+.client-row > div:nth-child(4) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.client-row > div:nth-child(1) { overflow: hidden; text-overflow: ellipsis; }
+.client-row > div:nth-child(4) > div { align-items: flex-start; }
+.client-row.client-head > div { padding-top: 12px; padding-bottom: 12px; }
+body:not(.dark) .client-row > div { border-left-color: #ececec; }
+
 /* RESET ICONO CONTRASEÑA */
 .reset-icon {
   all: unset;
@@ -2038,6 +2059,7 @@ input:focus {
   .client-row > div:nth-child(2),
   .client-row > div:nth-child(3),
   .client-row > div:nth-child(5) { display: none !important; }
+  .client-row > div { border-left: none !important; padding: 4px !important; }
   .clientes-plan-cards { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)) !important; }
 
   .stores-grid { grid-template-columns: 1fr; }
