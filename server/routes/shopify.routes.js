@@ -280,12 +280,27 @@ router.get("/diagnostico/:id", auth, async (req, res) => {
       } catch (e) { return { ok: false, status: 0, error: e.message }; }
     };
     const inicioMes = new Date(); inicioMes.setUTCDate(1); inicioMes.setUTCHours(0, 0, 0, 0);
-    const [shop, scopes, count, countMes, uno] = await Promise.all([
+    // Misma lectura por GraphQL: las apps nuevas (Dev Dashboard) pueden tener
+    // los datos protegidos solo por GraphQL y REST responder 403.
+    const gql = (async () => {
+      try {
+        const r = await fetch(`https://${t.shop_domain}/admin/api/2025-01/graphql.json`, {
+          method: "POST", headers: { ...H, "Content-Type": "application/json" },
+          body: JSON.stringify({ query: "{ orders(first: 1, reverse: true) { edges { node { name email shippingAddress { name province countryCodeV2 } } } } }" }),
+        });
+        const b = await r.json().catch(() => null);
+        const errs = b?.errors ? (Array.isArray(b.errors) ? b.errors.map(e => e.message).join(" | ") : JSON.stringify(b.errors)) : null;
+        const nodo = b?.data?.orders?.edges?.[0]?.node || null;
+        return { ok: r.ok && !errs && !!b?.data?.orders, status: r.status, error: errs, con_direccion: !!nodo?.shippingAddress, ejemplo: nodo ? nodo.name : null };
+      } catch (e) { return { ok: false, status: 0, error: e.message }; }
+    })();
+    const [shop, scopes, count, countMes, uno, graphql] = await Promise.all([
       probar(`${base}/shop.json`),
       probar(`https://${t.shop_domain}/admin/oauth/access_scopes.json`),
       probar(`${base}/orders/count.json?status=any`),
       probar(`${base}/orders/count.json?status=any&created_at_min=${inicioMes.toISOString()}`),
       probar(`${base}/orders.json?status=any&limit=1`),
+      gql,
     ]);
     const permisos = (scopes.body?.access_scopes || []).map(s => s.handle);
     const enBD = await db.get(
@@ -297,6 +312,7 @@ router.get("/diagnostico/:id", auth, async (req, res) => {
     let problema = null;
     if (!shop.ok) problema = shop.status === 401 ? "Shopify rechaza el token de la app (caducado o app desinstalada). Vuelve a conectar la tienda." : `Shopify no responde bien a los datos de la tienda (HTTP ${shop.status}): ${shop.error}`;
     else if (permisos.length && !permisos.some(p => /^(read|write)_orders$/.test(p))) problema = "La app de Shopify no tiene el permiso de pedidos (read_orders). En Shopify, en la configuración de la app, añade read_orders, vuelve a instalar/publicar la versión y reconecta la tienda.";
+    else if (!uno.ok && /protected customer data|not approved to access/i.test(uno.error || "") && graphql.ok) problema = "Shopify bloquea los pedidos por la vía antigua (REST) pero sí los entrega por GraphQL. Es un tema de ProfitCOD, no de la configuración de la app: avisa al soporte.";
     else if (!uno.ok && /protected customer data|not approved to access/i.test(uno.error || "")) problema = "Shopify bloquea los pedidos porque la app no tiene acceso a «Datos protegidos de clientes». En el panel de la app (Dev Dashboard / Configuración de la app) activa el acceso a datos protegidos de clientes (nombre, dirección, teléfono, email), guarda y vuelve a publicar la versión.";
     else if (!uno.ok) problema = `Shopify rechaza la lectura de pedidos (HTTP ${uno.status}): ${uno.error}`;
     else if ((countMes.body?.count || 0) > 0 && (enBD?.mes || 0) === 0) problema = "Shopify sí devuelve pedidos pero aún no se han guardado. Pulsa «Sincronizar» o espera 1-2 minutos.";
@@ -307,6 +323,7 @@ router.get("/diagnostico/:id", auth, async (req, res) => {
       pedidos_shopify_total: count.ok ? count.body?.count : null,
       pedidos_shopify_mes: countMes.ok ? countMes.body?.count : null,
       lectura_pedidos: { ok: uno.ok, status: uno.status, error: uno.error },
+      lectura_graphql: graphql,
       pedidos_profitcod_total: enBD?.n || 0, pedidos_profitcod_mes: enBD?.mes || 0, ultimo_pedido_profitcod: enBD?.ultimo || null,
       problema,
     });

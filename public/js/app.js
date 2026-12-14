@@ -18497,12 +18497,14 @@ window.diagnosticarTienda = async function (id) {
         ${fila("Tienda", escapeHtml(d.tienda))}
         ${fila("Conexión con la tienda", d.shop.ok ? "OK" : `Error ${d.shop.status}`, d.shop.ok)}
         ${fila("Permiso de pedidos (read_orders)", d.permisos.length ? (tienePedidos ? "Sí" : "No") : "No se pudo leer", d.permisos.length ? tienePedidos : null)}
-        ${fila("Lectura de pedidos", d.lectura_pedidos.ok ? "OK" : `Error ${d.lectura_pedidos.status}`, d.lectura_pedidos.ok)}
+        ${fila("Lectura de pedidos (REST)", d.lectura_pedidos.ok ? "OK" : `Error ${d.lectura_pedidos.status}`, d.lectura_pedidos.ok)}
+        ${d.lectura_graphql ? fila("Lectura de pedidos (GraphQL)", d.lectura_graphql.ok ? `OK${d.lectura_graphql.con_direccion ? " · con dirección" : d.lectura_graphql.ejemplo ? " · sin dirección" : ""}` : `Error ${d.lectura_graphql.status}`, d.lectura_graphql.ok) : ""}
         ${fila("Pedidos en Shopify este mes", d.pedidos_shopify_mes ?? "—")}
         ${fila("Pedidos en ProfitCOD este mes", d.pedidos_profitcod_mes)}
         ${fila("Pedidos en ProfitCOD (total)", d.pedidos_profitcod_total)}
       </table>
       ${!d.lectura_pedidos.ok && d.lectura_pedidos.error ? `<div class="muted" style="font-size:11.5px;margin-top:10px;word-break:break-word;">Respuesta de Shopify: ${escapeHtml(d.lectura_pedidos.error)}</div>` : ""}
+      ${d.lectura_graphql && !d.lectura_graphql.ok && d.lectura_graphql.error ? `<div class="muted" style="font-size:11.5px;margin-top:6px;word-break:break-word;">Respuesta GraphQL: ${escapeHtml(d.lectura_graphql.error)}</div>` : ""}
       <div class="muted" style="font-size:11.5px;margin-top:8px;">Permisos de la app: ${escapeHtml(d.permisos.join(", ") || "—")}</div>`;
   } catch (e) {
     box.innerHTML = `<span style="color:#dc2626;">No se pudo hacer la comprobación: ${escapeHtml(e.message)}</span>`;
