@@ -1186,7 +1186,7 @@ function loadApp(section) {
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
               <span id="order-limit-banner-text"></span>
             </div>
-            <button onclick="setSection('plan')" style="background:rgba(255,255,255,0.2);border:1px solid rgba(255,255,255,0.5);color:#fff;padding:5px 14px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">Actualizar plan</button>
+            <button class="ol-btn-plan" onclick="setSection('plan')" style="background:rgba(255,255,255,0.2);border:1px solid rgba(255,255,255,0.5);color:#fff;padding:5px 14px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">Actualizar plan</button>
           </div>
 
           <div class="content">
@@ -1300,6 +1300,8 @@ function updateOrderLimitBanner() {
   // backend ya bloqueó el acceso (is_blocked), hay que avisarlo aquí también o
   // el usuario solo ve datos en 0 sin ninguna explicación.
   if (!banner) return;
+  // Las cuentas de apoyo no pueden cambiar el plan (lo paga la cuenta principal)
+  { const b = banner.querySelector(".ol-btn-plan"); if (b) b.style.display = currentUser?.role === "Apoyo" ? "none" : ""; }
   if (up.trial_active && !up.is_blocked) {
     banner.style.display = "none";
   } else if (up.overage_grace_active) {
@@ -1326,7 +1328,9 @@ function updateOrderLimitBanner() {
       const t = textoPlanMinimo(m);
       if (el && t && !el.textContent.includes(t)) el.textContent = el.textContent.replace(/ Actualiza a un plan de pago para continuar\.$/, "") + " " + t;
     });
-    if (textEl) textEl.textContent = up.is_lifetime_limit
+    if (textEl) textEl.textContent = currentUser?.role === "Apoyo"
+      ? "⛔ La cuenta principal ha superado el límite de pedidos de su plan y el acceso está bloqueado. Avisa al dueño de la cuenta para que cambie de plan."
+      : up.is_lifetime_limit
       ? `⛔ Límite gratuito alcanzado (${used.toLocaleString("es-ES")} de ${limit.toLocaleString("es-ES")} pedidos · ${desdeTxt}). La app está bloqueada.${mesTxt || " Actualiza a un plan de pago para continuar."}`
       : `⛔ Límite de pedidos alcanzado (${used.toLocaleString("es-ES")} de ${limit.toLocaleString("es-ES")} · ${desdeTxt}). La app está bloqueada. El bloqueo no se levanta solo al renovar el mes — cambia a un plan superior para continuar.`;
   } else if (limit && used >= limit * 0.85) {
@@ -2904,7 +2908,20 @@ if (id !== "plan" && currentUser.role !== "Administrador") {
       const overlay = document.createElement("div");
       overlay.id = "order-limit-overlay";
       overlay.style.cssText = "position:absolute;inset:0;z-index:500;background:rgba(255,255,255,0.93);backdrop-filter:blur(3px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;border-radius:inherit;text-align:center;padding:32px;";
-      overlay.innerHTML = `
+      // Cuenta de apoyo: no paga ella, depende de la cuenta principal
+      if (currentUser.role === "Apoyo") overlay.innerHTML = `
+        <svg viewBox="0 0 24 24" width="52" height="52" fill="none" stroke="#dc2626" stroke-width="1.5">
+          <rect x="3" y="11" width="18" height="11" rx="2"/>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+        </svg>
+        <div>
+          <div style="font-size:18px;font-weight:800;color:#fafafa;margin-bottom:8px;">Cuenta principal bloqueada</div>
+          <div style="font-size:14px;color:#6b6b6b;max-width:420px;line-height:1.6;">
+            La cuenta principal ha superado el límite de pedidos de su plan, así que el acceso está bloqueado también para las cuentas de apoyo.<br><br>
+            Avisa al dueño de la cuenta para que cambie de plan.
+          </div>
+        </div>`;
+      else overlay.innerHTML = `
         <svg viewBox="0 0 24 24" width="52" height="52" fill="none" stroke="#dc2626" stroke-width="1.5">
           <rect x="3" y="11" width="18" height="11" rx="2"/>
           <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
