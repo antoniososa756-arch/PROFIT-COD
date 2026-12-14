@@ -16321,6 +16321,14 @@ async function fetchOrdersFiltered() {
     ordersTotal = data.total || 0;
     ordersPages = data.pages || 1;
     renderOrders(orders, ordersTotal, ordersState.page, ordersPages);
+    // Si cambió la tienda o el rango de fechas, rehacer los contadores de provincias
+    {
+      const k = new URLSearchParams();
+      if (ordersState.shop) k.set("shop", ordersState.shop);
+      if (!ordersState.q && ordersState.dateFrom) k.set("from", ordersState.dateFrom);
+      if (!ordersState.q && ordersState.dateTo)   k.set("to",   ordersState.dateTo);
+      if (window.__provFiltroClave !== undefined && k.toString() !== window.__provFiltroClave) cargarFiltroProvincias();
+    }
   } catch (e) {
     if (fetchId !== __ordersFetchId) return;
     body.innerHTML = `<div style="color:#dc2626;padding:16px;">Error cargando pedidos</div>`;
@@ -16493,8 +16501,11 @@ function renderOrdersPage(pageOrders, total, page, totalPages) {
   if (!body) return;
 
   if (!pageOrders.length) {
-    body.innerHTML = `<div class="muted" style="padding:16px;">No hay pedidos todavía</div>`;
+    const hayFiltro = ordersState.q || ordersState.status || ordersState.shop || ordersState.prov || ordersState.tag || ordersState.carrier || ordersState.dateFrom || ordersState.dateTo;
+    body.innerHTML = `<div class="muted" style="padding:16px;">${hayFiltro ? "No hay pedidos con estos filtros. Prueba a ampliar el rango de fechas." : "No hay pedidos todavía"}</div>`;
     if (pagination) pagination.innerHTML = "";
+    const counter = document.getElementById("orders-counter");
+    if (counter) counter.textContent = "Mostrando 0 pedidos";
     return;
   }
 
@@ -18424,10 +18435,24 @@ async function cargarFiltroProvincias() {
   const sel = document.getElementById("filter-prov-inline");
   if (!sel) return;
   try {
-    const r = await fetch(`${API_BASE}/api/orders/provincias`, { headers: { Authorization: "Bearer " + getActiveToken() } });
+    // Contadores con la misma tienda y rango de fechas que la lista
+    const qs = new URLSearchParams();
+    if (ordersState.shop) qs.set("shop", ordersState.shop);
+    if (!ordersState.q && ordersState.dateFrom) qs.set("from", ordersState.dateFrom);
+    if (!ordersState.q && ordersState.dateTo)   qs.set("to",   ordersState.dateTo);
+    const clave = qs.toString();
+    window.__provFiltroClave = clave;
+    const r = await fetch(`${API_BASE}/api/orders/provincias?${clave}`, { headers: { Authorization: "Bearer " + getActiveToken() } });
     const data = await r.json();
     const lista = Array.isArray(data?.provincias) ? data.provincias : [];
-    if (!lista.length || !document.body.contains(sel)) return;
+    if (!document.body.contains(sel)) return;
+    // La provincia elegida sigue en la lista aunque en estas fechas tenga 0
+    const elegida = ordersState.prov || "";
+    if (elegida && !lista.some(p => (p.pais || "") + "|" + p.provincia === elegida)) {
+      const [pais, ...resto] = elegida.split("|");
+      lista.push({ pais, provincia: resto.join("|"), n: 0 });
+    }
+    if (!lista.length) return;
     const NOMBRES = { ES: "España", PT: "Portugal", FR: "Francia", IT: "Italia", AD: "Andorra" };
     const porPais = {};
     lista.forEach(p => { (porPais[p.pais || ""] ||= []).push(p); });

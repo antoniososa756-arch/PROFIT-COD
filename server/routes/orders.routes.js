@@ -114,7 +114,12 @@ router.get("/provincias", auth, async (req, res) => {
   try {
     const params = [req.user.id];
     let extra = "";
-    if (req.query.shop) { params.push(req.query.shop); extra = ` AND COALESCE(o.shop_domain, s.shop_domain) = $2`; }
+    if (req.query.shop) { params.push(req.query.shop); extra += ` AND COALESCE(o.shop_domain, s.shop_domain) = $${params.length}`; }
+    // Mismo rango de fechas que la lista de Pedidos: si no, el desplegable
+    // decía "Lleida (19)" contando pedidos de cualquier fecha y al elegirla la
+    // lista (filtrada por fechas) salía vacía.
+    if (req.query.from) { params.push(req.query.from); extra += ` AND (o.created_at::timestamptz AT TIME ZONE 'Europe/Madrid')::date >= $${params.length}::date`; }
+    if (req.query.to)   { params.push(req.query.to);   extra += ` AND (o.created_at::timestamptz AT TIME ZONE 'Europe/Madrid')::date <= $${params.length}::date`; }
     const rows = await db.all(
       `SELECT o.ship_country AS pais, o.ship_province AS provincia, COUNT(*)::int AS n
          FROM orders o LEFT JOIN shops s ON s.id = o.shop_id
