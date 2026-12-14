@@ -39,7 +39,7 @@ async function calcular(db, userId) {
   const { desde, hasta } = await limitesMesPasado(db);
   // Todas sus tiendas no borradas (también las desactivadas), una vez por dominio
   const shops = await db.all(
-    `SELECT DISTINCT ON (shop_domain) id, shop_domain, access_token FROM shops
+    `SELECT /*todas-las-tiendas*/ DISTINCT ON (shop_domain) id, shop_domain, access_token FROM shops
       WHERE user_id = $1 AND status <> 'deleted' ORDER BY shop_domain, (status = 'active') DESC, id DESC`, [userId]);
   const tiendas = [];
   for (const shop of shops) {

@@ -3826,22 +3826,24 @@ if (id === "gestion-clientes") {
         try { currentPerms = JSON.parse(u.permissions); } catch { currentPerms = [...DEFAULT_PERMS]; }
       }
     } catch {}
+    const tiendasApoyo = await cargarTiendasApoyo(userId);
 
     const overlay = document.createElement("div");
     overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;";
     overlay.innerHTML = `
-      <div style="background:var(--card);border:1px solid #374151;border-radius:14px;padding:28px;width:340px;max-width:95vw;box-shadow:0 8px 32px rgba(0,0,0,.3);">
+      <div style="background:var(--card);border:1px solid #374151;border-radius:14px;padding:28px;width:340px;max-width:95vw;max-height:92vh;overflow:auto;box-shadow:0 8px 32px rgba(0,0,0,.3);">
         <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:4px;">Permisos de acceso</div>
         <div style="font-size:12px;color:#6b6b6b;margin-bottom:18px;">${escapeHtml(email)}</div>
         <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:20px;">
           ${ALL_PERMS.map(p => `
             <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13.5px;color:var(--text);">
-              <input type="checkbox" value="${p}" ${currentPerms.includes(p) ? "checked" : ""}
+              <input type="checkbox" class="perm-cb" value="${p}" ${currentPerms.includes(p) ? "checked" : ""}
                 style="width:16px;height:16px;accent-color:#22c55e;cursor:pointer;">
               ${PERMS_LABELS[p]}
             </label>
           `).join("")}
         </div>
+        ${htmlTiendasApoyo(tiendasApoyo)}
         <div style="display:flex;gap:10px;justify-content:flex-end;">
           <button id="perms-cancel" style="padding:8px 18px;border-radius:7px;border:1px solid #374151;background:transparent;color:var(--muted);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">Cancelar</button>
           <button id="perms-save" style="padding:8px 18px;border-radius:7px;border:none;background:#22c55e;color:#fff;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">Guardar</button>
@@ -3852,13 +3854,15 @@ if (id === "gestion-clientes") {
     overlay.querySelector("#perms-cancel").onclick = () => overlay.remove();
     closeOnBackdropClick(overlay, () => overlay.remove());
     overlay.querySelector("#perms-save").onclick = async () => {
-      const checked = [...overlay.querySelectorAll("input[type='checkbox']:checked")].map(c => c.value);
+      const checked = [...overlay.querySelectorAll("input.perm-cb:checked")].map(c => c.value);
       const msgEl = overlay.querySelector("#perms-msg");
+      let tiendas;
+      try { tiendas = leerTiendasApoyo(overlay); } catch (e) { msgEl.style.color = "#dc2626"; msgEl.textContent = e.message; return; }
       try {
         const r = await fetch(`${API_BASE}/api/admin/users/${userId}/permissions`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + getActiveToken() },
-          body: JSON.stringify({ permissions: checked })
+          body: JSON.stringify({ permissions: checked, tiendas })
         });
         if (r.ok) { msgEl.style.color = "#22c55e"; msgEl.textContent = "Permisos guardados. El usuario debe volver a iniciar sesión para que los cambios surtan efecto."; setTimeout(() => overlay.remove(), 2200); }
         else { const d = await r.json(); msgEl.style.color = "#dc2626"; msgEl.textContent = d.error || "Error"; }
@@ -3952,21 +3956,23 @@ if (id === "mi-equipo") {
       const u = Array.isArray(users) ? users.find(x => x.id == userId) : null;
       if (u?.permissions) { try { currentPerms = JSON.parse(u.permissions); } catch {} }
     } catch {}
+    const tiendasApoyo = await cargarTiendasApoyo(userId);
 
     const overlay = document.createElement("div");
     overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;";
     overlay.innerHTML = `
-      <div style="background:var(--card);border:1px solid #374151;border-radius:14px;padding:28px;width:340px;max-width:95vw;box-shadow:0 8px 32px rgba(0,0,0,.3);">
+      <div style="background:var(--card);border:1px solid #374151;border-radius:14px;padding:28px;width:340px;max-width:95vw;max-height:92vh;overflow:auto;box-shadow:0 8px 32px rgba(0,0,0,.3);">
         <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:4px;">Permisos de acceso</div>
         <div style="font-size:12px;color:#6b6b6b;margin-bottom:18px;">${escapeHtml(email)}</div>
         <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:20px;">
           ${ALL_PERMS_EQ.map(p => `
             <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13.5px;color:var(--text);">
-              <input type="checkbox" value="${p}" ${currentPerms.includes(p) ? "checked" : ""}
+              <input type="checkbox" class="perm-cb" value="${p}" ${currentPerms.includes(p) ? "checked" : ""}
                 style="width:16px;height:16px;accent-color:#22c55e;cursor:pointer;">
               ${PERMS_LABELS_EQ[p]}
             </label>`).join("")}
         </div>
+        ${htmlTiendasApoyo(tiendasApoyo)}
         <div style="display:flex;gap:10px;justify-content:flex-end;">
           <button id="eq-cancel" style="padding:8px 18px;border-radius:7px;border:1px solid #374151;background:transparent;color:var(--muted);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">Cancelar</button>
           <button id="eq-save" style="padding:8px 18px;border-radius:7px;border:none;background:#22c55e;color:#fff;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">Guardar</button>
@@ -3977,13 +3983,15 @@ if (id === "mi-equipo") {
     overlay.querySelector("#eq-cancel").onclick = () => overlay.remove();
     closeOnBackdropClick(overlay, () => overlay.remove());
     overlay.querySelector("#eq-save").onclick = async () => {
-      const checked = [...overlay.querySelectorAll("input[type='checkbox']:checked")].map(c => c.value);
+      const checked = [...overlay.querySelectorAll("input.perm-cb:checked")].map(c => c.value);
       const msgEl = overlay.querySelector("#eq-msg");
+      let tiendas;
+      try { tiendas = leerTiendasApoyo(overlay); } catch (e) { msgEl.style.color = "#dc2626"; msgEl.textContent = e.message; return; }
       try {
         const r = await fetch(`${API_BASE}/api/admin/users/${userId}/permissions`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + getActiveToken() },
-          body: JSON.stringify({ permissions: checked })
+          body: JSON.stringify({ permissions: checked, tiendas })
         });
         if (r.ok) { msgEl.style.color = "#22c55e"; msgEl.textContent = "Guardado. El usuario debe volver a iniciar sesión para que los cambios surtan efecto."; setTimeout(() => { overlay.remove(); renderEquipo(); }, 2200); }
         else { const d = await r.json(); msgEl.style.color = "#dc2626"; msgEl.textContent = d.error || "Error"; }
@@ -18475,6 +18483,54 @@ async function cargarFiltroProvincias() {
   } catch {}
 }
 window.cargarFiltroProvincias = cargarFiltroProvincias;
+
+// Permisos de cuenta de apoyo: a qué tiendas de la cuenta tiene acceso.
+// Todo lo que ve (Pedidos, Gestión Ecom, Métricas...) se limita a esas tiendas
+// en el servidor (ver filtrarTiendas en server/db.js).
+async function cargarTiendasApoyo(userId) {
+  try {
+    const r = await fetch(`${API_BASE}/api/admin/users/${userId}/tiendas`, { headers: { Authorization: "Bearer " + getActiveToken() } });
+    const d = await r.json();
+    return r.ok && Array.isArray(d.tiendas) ? d : null;
+  } catch { return null; }
+}
+function htmlTiendasApoyo(d) {
+  if (!d || !d.tiendas.length) return "";
+  const algunas = Array.isArray(d.permitidas) && d.permitidas.length;
+  const sel = new Set((d.permitidas || []).map(x => String(x).toLowerCase()));
+  return `
+    <div style="border-top:1px solid var(--border);padding-top:14px;margin-bottom:18px;">
+      <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:8px;">🏬 Tiendas</div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text);cursor:pointer;margin-bottom:6px;">
+        <input type="radio" name="ap-tiendas-modo" value="todas" ${algunas ? "" : "checked"} style="accent-color:#22c55e;"
+          onchange="this.closest('div').querySelector('.ap-tiendas-lista').style.display='none'"> Todas las tiendas
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text);cursor:pointer;">
+        <input type="radio" name="ap-tiendas-modo" value="algunas" ${algunas ? "checked" : ""} style="accent-color:#22c55e;"
+          onchange="this.closest('div').querySelector('.ap-tiendas-lista').style.display='flex'"> Solo algunas
+      </label>
+      <div class="ap-tiendas-lista" style="display:${algunas ? "flex" : "none"};flex-direction:column;gap:8px;margin:10px 0 0 24px;max-height:180px;overflow:auto;">
+        ${d.tiendas.map(t => `
+          <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text);cursor:pointer;">
+            <input type="checkbox" class="ap-tienda-cb" value="${escapeAttr(t.domain)}" ${sel.has(t.domain) ? "checked" : ""} style="width:15px;height:15px;accent-color:#22c55e;">
+            <span>${escapeHtml(t.shop_name || t.domain)}${t.status !== "active" ? ' <span class="muted" style="font-size:11px;">(desactivada)</span>' : ""}</span>
+          </label>`).join("")}
+      </div>
+      <div class="muted" style="font-size:11.5px;margin-top:8px;line-height:1.4;">Con «Solo algunas» verá únicamente los datos de esas tiendas en todas las secciones.</div>
+    </div>`;
+}
+// undefined = no se tocan; null = todas; array = solo esas. Lanza si no marca ninguna.
+function leerTiendasApoyo(root) {
+  const modo = root.querySelector("input[name='ap-tiendas-modo']:checked");
+  if (!modo) return undefined;
+  if (modo.value === "todas") return null;
+  const lista = [...root.querySelectorAll(".ap-tienda-cb:checked")].map(c => c.value);
+  if (!lista.length) throw new Error("Marca al menos una tienda o elige «Todas las tiendas»");
+  return lista;
+}
+window.cargarTiendasApoyo = cargarTiendasApoyo;
+window.htmlTiendasApoyo = htmlTiendasApoyo;
+window.leerTiendasApoyo = leerTiendasApoyo;
 
 // Integraciones > tienda: prueba la conexión con Shopify y explica qué falla
 window.diagnosticarTienda = async function (id) {

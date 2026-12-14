@@ -22,7 +22,24 @@ const pool = new Pool({
 const { AsyncLocalStorage } = require("async_hooks");
 const reqStore = new AsyncLocalStorage();
 
+// Cuentas de apoyo limitadas a algunas tiendas (users.allowed_shops, ver
+// middlewares/auth.js): durante su petición, toda consulta que saque "las
+// tiendas de la cuenta" (FROM shops WHERE user_id = $N, o s.user_id = $N) solo
+// ve las permitidas. Así Pedidos, Gestión Ecom, Métricas, Rentabilidad... se
+// filtran a la vez sin tocar cada ruta. Una consulta que deba ver siempre todas
+// (límite del plan, facturación) lleva el comentario /*todas-las-tiendas*/.
+const tiendasStore = new AsyncLocalStorage();
+function filtrarTiendas(text) {
+  const ctx = tiendasStore.getStore();
+  if (!ctx || !ctx.dominios || typeof text !== "string" || !text.includes("shops") || text.includes("/*todas-las-tiendas*/")) return text;
+  const lista = ctx.dominios.filter(d => /^[a-z0-9.-]+$/i.test(d)).map(d => `'${d.toLowerCase()}'`).join(",") || "''";
+  return text
+    .replace(/(FROM shops WHERE (?:(?:id|shop_domain|LOWER\(shop_domain\)) = \$\d+ AND )?user_id = \$\d+)/g, `$1 AND lower(shop_domain) IN (${lista})`)
+    .replace(/\(s\.user_id = (\$\d+) OR/g, `((s.user_id = $1 AND lower(s.shop_domain) IN (${lista})) OR`);
+}
+
 async function q(text, params) {
+  text = filtrarTiendas(text);
   const st = reqStore.getStore();
   if (!st) return pool.query(text, params);
   if (st.cancelled) throw new Error("Petición abandonada por el cliente");
@@ -75,6 +92,8 @@ const db = {
   },
 
   reqStore,
+  tiendasStore,
+  filtrarTiendas,
   cancelarConsultasPeticion,
 
   serialize: (fn) => fn(),
@@ -743,6 +762,8 @@ await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_overage_grace_
 await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS pending_plan TEXT`);
 await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS pending_plan_at TEXT`);
 await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions TEXT DEFAULT '["metricas","rentabilidad","tiendas","productos","pedidos","reclamos","facturas","informes","exprod","pfactura","ayuda","reembolsos_widget"]'`);
+// Cuenta de apoyo: tiendas que puede ver (JSON con dominios; NULL = todas). Ver filtrarTiendas.
+await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS allowed_shops TEXT`);
 // Gestión Ecom: etiqueta que usa el almacén para preparar los pedidos (p.ej.
 // "fulfio"); los pedidos sin ella salen en "Confirmar pedidos".
 await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ge_etiqueta TEXT`);

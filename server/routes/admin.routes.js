@@ -245,7 +245,37 @@ router.patch("/users/:id/permissions", auth, async (req, res) => {
       return res.status(403).json({ error: "No es tu cuenta de apoyo" });
 
     await db.run("UPDATE users SET permissions = ? WHERE id = ?", [JSON.stringify(clean), target.id]);
-    res.json({ ok: true, permissions: clean });
+    // Tiendas: null/ausente = todas; array = solo esas (de la cuenta padre)
+    let tiendas = null;
+    if (Array.isArray(req.body.tiendas)) {
+      const propias = await db.all("SELECT /*todas-las-tiendas*/ DISTINCT lower(shop_domain) AS d FROM shops WHERE user_id = ? AND status <> 'deleted'", [target.parent_user_id]);
+      const validas = new Set(propias.map(r => r.d));
+      tiendas = [...new Set(req.body.tiendas.map(d => String(d).toLowerCase()))].filter(d => validas.has(d));
+      if (!tiendas.length) return res.status(400).json({ error: "Elige al menos una tienda" });
+      if (tiendas.length === validas.size) tiendas = null; // todas marcadas = todas (también las futuras)
+    }
+    if (req.body.tiendas !== undefined)
+      await db.run("UPDATE users SET allowed_shops = ? WHERE id = ?", [tiendas ? JSON.stringify(tiendas) : null, target.id]);
+    res.json({ ok: true, permissions: clean, tiendas });
+  } catch (e) { res.status(500).json({ error: "Error DB" }); }
+});
+
+// Tiendas de la cuenta padre de un apoyo y cuáles tiene permitidas (null = todas)
+router.get("/users/:id/tiendas", auth, async (req, res) => {
+  const isAdmin  = req.user.role === "admin";
+  const isClient = req.user.role === "cliente";
+  if (!isAdmin && !isClient) return res.status(403).json({ error: "Sin permisos" });
+  try {
+    const target = await db.get("SELECT id, role, parent_user_id, allowed_shops FROM users WHERE id = ?", [req.params.id]);
+    if (!target || target.role !== "apoyo") return res.status(404).json({ error: "Cuenta de apoyo no encontrada" });
+    if (isClient && Number(target.parent_user_id) !== Number(req.user.id)) return res.status(403).json({ error: "No es tu cuenta de apoyo" });
+    const tiendas = await db.all(
+      `SELECT /*todas-las-tiendas*/ DISTINCT ON (lower(shop_domain)) lower(shop_domain) AS domain, shop_name, status FROM shops
+        WHERE user_id = ? AND status <> 'deleted' ORDER BY lower(shop_domain), (status = 'active') DESC`,
+      [target.parent_user_id]);
+    let permitidas = null;
+    try { const t = JSON.parse(target.allowed_shops || "null"); if (Array.isArray(t) && t.length) permitidas = t; } catch {}
+    res.json({ tiendas, permitidas });
   } catch (e) { res.status(500).json({ error: "Error DB" }); }
 });
 

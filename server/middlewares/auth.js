@@ -15,7 +15,7 @@ module.exports = async (req, res, next) => {
     // si no, el admin impersonando ve la cuenta como si no tuviera plan y todo se bloquea en silencio)
     {
       const row = await db.get(
-        "SELECT active, role, plan, plan_status, plan_expires_at, billing_cycle_start, trial_started_at, plan_overage_locked, plan_overage_grace_until, parent_user_id, permissions FROM users WHERE id = ?",
+        "SELECT active, role, plan, plan_status, plan_expires_at, billing_cycle_start, trial_started_at, plan_overage_locked, plan_overage_grace_until, parent_user_id, permissions, allowed_shops FROM users WHERE id = ?",
         [decoded.id]
       );
       if (!row || row.active === 0) {
@@ -64,10 +64,17 @@ module.exports = async (req, res, next) => {
           const permsRaw = row.permissions;
           decoded.permissions = permsRaw ? JSON.parse(permsRaw) : null;
         } catch { decoded.permissions = null; }
+        // Tiendas permitidas (NULL o vacío = todas las de la cuenta)
+        try {
+          const t = row.allowed_shops ? JSON.parse(row.allowed_shops) : null;
+          if (Array.isArray(t) && t.length) decoded.tiendas = t.map(d => String(d).toLowerCase());
+        } catch {}
       }
     }
 
     req.user = decoded;
+    // Cuenta de apoyo limitada: el resto de la petición solo ve sus tiendas
+    if (decoded.tiendas) return db.tiendasStore.run({ dominios: decoded.tiendas }, next);
     next();
   } catch (err) {
     return res.status(401).json({ error: "JWT_INVALIDO" });

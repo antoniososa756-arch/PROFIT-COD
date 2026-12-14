@@ -85,7 +85,7 @@ module.exports = async (req, res, next) => {
         ? (user.trial_started_at ? new Date(user.trial_started_at) : null)
         : getEffectiveCycleStart(user.billing_cycle_start);
       const countRow = await db.get(`
-        SELECT COUNT(*) as cnt
+        SELECT /*todas-las-tiendas*/ COUNT(*) as cnt
         FROM orders o
         LEFT JOIN shops s ON s.id = o.shop_id
         WHERE (s.user_id = $1 OR (SELECT shop_domain FROM shops WHERE id = o.shop_id) IN (SELECT shop_domain FROM shops WHERE user_id = $1 AND status <> 'deleted'))
