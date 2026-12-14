@@ -9084,6 +9084,10 @@ function renderStoreCard(store) {
         style="padding:7px 12px;border-radius:8px;border:1px solid var(--border);background:var(--input);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">
         🔗 Registrar webhooks
       </button>
+      <button onclick="diagnosticarTienda(${store.id})"
+        style="padding:7px 12px;border-radius:8px;border:1px solid var(--border);background:var(--input);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">
+        🩺 Comprobar conexión
+      </button>
     </div>
   </div>
 `;
@@ -18471,6 +18475,39 @@ async function cargarFiltroProvincias() {
   } catch {}
 }
 window.cargarFiltroProvincias = cargarFiltroProvincias;
+
+// Integraciones > tienda: prueba la conexión con Shopify y explica qué falla
+window.diagnosticarTienda = async function (id) {
+  const modal = document.createElement("div");
+  modal.className = "modal-bg";
+  modal.innerHTML = `<div class="modal" style="max-width:520px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><h3 style="margin:0;font-size:16px;">Comprobar conexión con Shopify</h3><span onclick="this.closest('.modal-bg').remove()" style="cursor:pointer;font-size:22px;color:var(--muted);">×</span></div><div id="diag-tienda-body" class="muted" style="font-size:13px;">Consultando Shopify…</div></div>`;
+  document.body.appendChild(modal);
+  const box = modal.querySelector("#diag-tienda-body");
+  try {
+    const r = await fetch(`${API_BASE}/api/shopify/diagnostico/${id}`, { headers: { Authorization: "Bearer " + getActiveToken() } });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || "Error");
+    const fila = (k, v, ok) => `<tr><td style="padding:6px 8px;color:var(--muted);">${k}</td><td style="padding:6px 8px;font-weight:600;color:${ok === false ? "#dc2626" : ok ? "#16a34a" : "var(--text)"};">${v}</td></tr>`;
+    const tienePedidos = d.permisos.some(p => /^(read|write)_orders$/.test(p));
+    box.innerHTML = `
+      <div style="padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:13px;line-height:1.45;${d.problema ? "background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.3);color:#dc2626;" : "background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.3);color:#16a34a;"}">
+        ${d.problema ? "⚠️ " + escapeHtml(d.problema) : "✓ La conexión funciona y los pedidos se están guardando."}
+      </div>
+      <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+        ${fila("Tienda", escapeHtml(d.tienda))}
+        ${fila("Conexión con la tienda", d.shop.ok ? "OK" : `Error ${d.shop.status}`, d.shop.ok)}
+        ${fila("Permiso de pedidos (read_orders)", d.permisos.length ? (tienePedidos ? "Sí" : "No") : "No se pudo leer", d.permisos.length ? tienePedidos : null)}
+        ${fila("Lectura de pedidos", d.lectura_pedidos.ok ? "OK" : `Error ${d.lectura_pedidos.status}`, d.lectura_pedidos.ok)}
+        ${fila("Pedidos en Shopify este mes", d.pedidos_shopify_mes ?? "—")}
+        ${fila("Pedidos en ProfitCOD este mes", d.pedidos_profitcod_mes)}
+        ${fila("Pedidos en ProfitCOD (total)", d.pedidos_profitcod_total)}
+      </table>
+      ${!d.lectura_pedidos.ok && d.lectura_pedidos.error ? `<div class="muted" style="font-size:11.5px;margin-top:10px;word-break:break-word;">Respuesta de Shopify: ${escapeHtml(d.lectura_pedidos.error)}</div>` : ""}
+      <div class="muted" style="font-size:11.5px;margin-top:8px;">Permisos de la app: ${escapeHtml(d.permisos.join(", ") || "—")}</div>`;
+  } catch (e) {
+    box.innerHTML = `<span style="color:#dc2626;">No se pudo hacer la comprobación: ${escapeHtml(e.message)}</span>`;
+  }
+};
 
 // Filtro por etiqueta de Pedidos: las etiquetas que tienen los pedidos de la
 // cuenta (las de Shopify, también las puestas desde ProfitCOD).

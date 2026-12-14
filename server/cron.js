@@ -28,7 +28,12 @@ async function syncAllShopifyOrders() {
         let completa = true;
         while (url) {
           const r = await fetch(url, { headers: { "X-Shopify-Access-Token": shop.access_token } });
-          if (!r.ok) { completa = false; break; }
+          if (!r.ok) {
+            completa = false;
+            const txt = await r.text().catch(() => "");
+            console.warn(`[CRON] Shopify rechaza pedidos de ${shop.shop_domain}: HTTP ${r.status} ${txt.slice(0, 200)}`);
+            break;
+          }
           const { orders } = await r.json();
           for (const o of orders) {
             const customerName = o.customer

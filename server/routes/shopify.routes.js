@@ -263,6 +263,59 @@ if (!appSecret) appSecret = process.env.SHOPIFY_API_SECRET || "";
   }
 });
 
+// GET /api/shopify/diagnostico/:id — prueba la conexión de una tienda contra
+// Shopify y dice qué falla (antes, si Shopify rechazaba los pedidos, el sync se
+// lo saltaba en silencio y la tienda salía "Activa" sin traer nada).
+router.get("/diagnostico/:id", auth, async (req, res) => {
+  try {
+    const t = await db.get("SELECT id, shop_domain, access_token, status, client_id FROM shops WHERE id = $1 AND user_id = $2", [req.params.id, req.user.id]);
+    if (!t) return res.status(404).json({ error: "Tienda no encontrada" });
+    const H = { "X-Shopify-Access-Token": t.access_token };
+    const base = `https://${t.shop_domain}/admin/api/2024-10`;
+    const probar = async (url) => {
+      try {
+        const r = await fetch(url, { headers: H });
+        let body = null; try { body = await r.json(); } catch (e) {}
+        return { ok: r.ok, status: r.status, body, error: r.ok ? null : (typeof body?.errors === "string" ? body.errors : JSON.stringify(body?.errors || body || "")) };
+      } catch (e) { return { ok: false, status: 0, error: e.message }; }
+    };
+    const inicioMes = new Date(); inicioMes.setUTCDate(1); inicioMes.setUTCHours(0, 0, 0, 0);
+    const [shop, scopes, count, countMes, uno] = await Promise.all([
+      probar(`${base}/shop.json`),
+      probar(`https://${t.shop_domain}/admin/oauth/access_scopes.json`),
+      probar(`${base}/orders/count.json?status=any`),
+      probar(`${base}/orders/count.json?status=any&created_at_min=${inicioMes.toISOString()}`),
+      probar(`${base}/orders.json?status=any&limit=1`),
+    ]);
+    const permisos = (scopes.body?.access_scopes || []).map(s => s.handle);
+    const enBD = await db.get(
+      `SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE created_at::timestamptz >= $2)::int AS mes, MAX(created_at) AS ultimo
+         FROM orders o WHERE COALESCE(o.shop_domain, (SELECT shop_domain FROM shops WHERE id = o.shop_id)) = $1`,
+      [t.shop_domain, inicioMes.toISOString()]
+    );
+    // Conclusión en lenguaje claro
+    let problema = null;
+    if (!shop.ok) problema = shop.status === 401 ? "Shopify rechaza el token de la app (caducado o app desinstalada). Vuelve a conectar la tienda." : `Shopify no responde bien a los datos de la tienda (HTTP ${shop.status}): ${shop.error}`;
+    else if (permisos.length && !permisos.some(p => /^(read|write)_orders$/.test(p))) problema = "La app de Shopify no tiene el permiso de pedidos (read_orders). En Shopify, en la configuración de la app, añade read_orders, vuelve a instalar/publicar la versión y reconecta la tienda.";
+    else if (!uno.ok && /protected customer data|not approved to access/i.test(uno.error || "")) problema = "Shopify bloquea los pedidos porque la app no tiene acceso a «Datos protegidos de clientes». En el panel de la app (Dev Dashboard / Configuración de la app) activa el acceso a datos protegidos de clientes (nombre, dirección, teléfono, email), guarda y vuelve a publicar la versión.";
+    else if (!uno.ok) problema = `Shopify rechaza la lectura de pedidos (HTTP ${uno.status}): ${uno.error}`;
+    else if ((countMes.body?.count || 0) > 0 && (enBD?.mes || 0) === 0) problema = "Shopify sí devuelve pedidos pero aún no se han guardado. Pulsa «Sincronizar» o espera 1-2 minutos.";
+    res.json({
+      tienda: t.shop_domain, estado: t.status, tipo_conexion: t.client_id ? "Client ID + secret" : "Access token",
+      shop: { ok: shop.ok, status: shop.status, error: shop.error, nombre: shop.body?.shop?.name || null },
+      permisos,
+      pedidos_shopify_total: count.ok ? count.body?.count : null,
+      pedidos_shopify_mes: countMes.ok ? countMes.body?.count : null,
+      lectura_pedidos: { ok: uno.ok, status: uno.status, error: uno.error },
+      pedidos_profitcod_total: enBD?.n || 0, pedidos_profitcod_mes: enBD?.mes || 0, ultimo_pedido_profitcod: enBD?.ultimo || null,
+      problema,
+    });
+  } catch (e) {
+    console.error("Diagnostico tienda:", e);
+    res.status(500).json({ error: "Error en el diagnóstico" });
+  }
+});
+
 router.get("/stores", auth, async (req, res) => {
   const userId = req.user.id;
   const showAll = req.query.all === 'true';
