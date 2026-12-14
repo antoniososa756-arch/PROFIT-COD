@@ -3831,9 +3831,11 @@ if (id === "gestion-clientes") {
     const overlay = document.createElement("div");
     overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;";
     overlay.innerHTML = `
-      <div style="background:var(--card);border:1px solid #374151;border-radius:14px;padding:28px;width:340px;max-width:95vw;max-height:92vh;overflow:auto;box-shadow:0 8px 32px rgba(0,0,0,.3);">
+      <div style="background:var(--card);border:1px solid #374151;border-radius:14px;padding:28px;width:560px;max-width:95vw;max-height:92vh;overflow:auto;box-shadow:0 8px 32px rgba(0,0,0,.3);">
         <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:4px;">Permisos de acceso</div>
         <div style="font-size:12px;color:#6b6b6b;margin-bottom:18px;">${escapeHtml(email)}</div>
+        ${htmlTiendasApoyo(tiendasApoyo)}
+        <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:10px;">📂 Secciones</div>
         <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:20px;">
           ${ALL_PERMS.map(p => `
             <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13.5px;color:var(--text);">
@@ -3843,7 +3845,6 @@ if (id === "gestion-clientes") {
             </label>
           `).join("")}
         </div>
-        ${htmlTiendasApoyo(tiendasApoyo)}
         <div style="display:flex;gap:10px;justify-content:flex-end;">
           <button id="perms-cancel" style="padding:8px 18px;border-radius:7px;border:1px solid #374151;background:transparent;color:var(--muted);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">Cancelar</button>
           <button id="perms-save" style="padding:8px 18px;border-radius:7px;border:none;background:#22c55e;color:#fff;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">Guardar</button>
@@ -3961,9 +3962,11 @@ if (id === "mi-equipo") {
     const overlay = document.createElement("div");
     overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;";
     overlay.innerHTML = `
-      <div style="background:var(--card);border:1px solid #374151;border-radius:14px;padding:28px;width:340px;max-width:95vw;max-height:92vh;overflow:auto;box-shadow:0 8px 32px rgba(0,0,0,.3);">
+      <div style="background:var(--card);border:1px solid #374151;border-radius:14px;padding:28px;width:560px;max-width:95vw;max-height:92vh;overflow:auto;box-shadow:0 8px 32px rgba(0,0,0,.3);">
         <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:4px;">Permisos de acceso</div>
         <div style="font-size:12px;color:#6b6b6b;margin-bottom:18px;">${escapeHtml(email)}</div>
+        ${htmlTiendasApoyo(tiendasApoyo)}
+        <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:10px;">📂 Secciones</div>
         <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:20px;">
           ${ALL_PERMS_EQ.map(p => `
             <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13.5px;color:var(--text);">
@@ -3972,7 +3975,6 @@ if (id === "mi-equipo") {
               ${PERMS_LABELS_EQ[p]}
             </label>`).join("")}
         </div>
-        ${htmlTiendasApoyo(tiendasApoyo)}
         <div style="display:flex;gap:10px;justify-content:flex-end;">
           <button id="eq-cancel" style="padding:8px 18px;border-radius:7px;border:1px solid #374151;background:transparent;color:var(--muted);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">Cancelar</button>
           <button id="eq-save" style="padding:8px 18px;border-radius:7px;border:none;background:#22c55e;color:#fff;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">Guardar</button>
@@ -18499,24 +18501,38 @@ function htmlTiendasApoyo(d) {
   const algunas = Array.isArray(d.permitidas) && d.permitidas.length;
   const sel = new Set((d.permitidas || []).map(x => String(x).toLowerCase()));
   return `
-    <div style="border-top:1px solid var(--border);padding-top:14px;margin-bottom:18px;">
-      <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:8px;">🏬 Tiendas</div>
-      <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text);cursor:pointer;margin-bottom:6px;">
-        <input type="radio" name="ap-tiendas-modo" value="todas" ${algunas ? "" : "checked"} style="accent-color:#22c55e;"
-          onchange="this.closest('div').querySelector('.ap-tiendas-lista').style.display='none'"> Todas las tiendas
-      </label>
-      <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text);cursor:pointer;">
-        <input type="radio" name="ap-tiendas-modo" value="algunas" ${algunas ? "checked" : ""} style="accent-color:#22c55e;"
-          onchange="this.closest('div').querySelector('.ap-tiendas-lista').style.display='flex'"> Solo algunas
-      </label>
-      <div class="ap-tiendas-lista" style="display:${algunas ? "flex" : "none"};flex-direction:column;gap:8px;margin:10px 0 0 24px;max-height:180px;overflow:auto;">
-        ${d.tiendas.map(t => `
-          <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text);cursor:pointer;">
-            <input type="checkbox" class="ap-tienda-cb" value="${escapeAttr(t.domain)}" ${sel.has(t.domain) ? "checked" : ""} style="width:15px;height:15px;accent-color:#22c55e;">
-            <span>${escapeHtml(t.shop_name || t.domain)}${t.status !== "active" ? ' <span class="muted" style="font-size:11px;">(desactivada)</span>' : ""}</span>
-          </label>`).join("")}
+    <style>
+      .ap-modo{display:flex;background:var(--input);border:1px solid var(--border);border-radius:9px;padding:3px;gap:3px;margin-bottom:12px;}
+      .ap-modo label{flex:1;text-align:center;padding:7px 10px;border-radius:7px;font-size:12.5px;font-weight:600;color:var(--muted);cursor:pointer;transition:background .15s,color .15s;}
+      .ap-modo input{display:none;}
+      .ap-modo label:has(input:checked){background:#22c55e;color:#fff;}
+      .ap-tiendas-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;max-height:260px;overflow:auto;padding:2px;}
+      .ap-tile{position:relative;display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:54px;padding:10px 12px 10px 34px;border:1.5px solid var(--border);border-radius:10px;cursor:pointer;background:var(--card);transition:border-color .15s,background .15s;}
+      .ap-tile:hover{border-color:rgba(34,197,94,.55);}
+      .ap-tile input{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:15px;height:15px;accent-color:#22c55e;margin:0;cursor:pointer;}
+      .ap-tile:has(input:checked){border-color:#22c55e;background:rgba(34,197,94,.08);}
+      .ap-tile b{font-size:12.5px;font-weight:700;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+      .ap-tile small{font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    </style>
+    <div style="margin-bottom:18px;padding-bottom:18px;border-bottom:1px solid var(--border);">
+      <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:10px;">🏬 Tiendas a las que tiene acceso</div>
+      <div class="ap-modo">
+        <label><input type="radio" name="ap-tiendas-modo" value="todas" ${algunas ? "" : "checked"}
+          onchange="this.closest('.ap-modo').nextElementSibling.style.display='none'">Todas las tiendas</label>
+        <label><input type="radio" name="ap-tiendas-modo" value="algunas" ${algunas ? "checked" : ""}
+          onchange="this.closest('.ap-modo').nextElementSibling.style.display='block'">Solo algunas</label>
       </div>
-      <div class="muted" style="font-size:11.5px;margin-top:8px;line-height:1.4;">Con «Solo algunas» verá únicamente los datos de esas tiendas en todas las secciones.</div>
+      <div style="display:${algunas ? "block" : "none"};">
+        <div class="ap-tiendas-grid">
+          ${d.tiendas.map(t => `
+            <label class="ap-tile" title="${escapeAttr(t.domain)}">
+              <input type="checkbox" class="ap-tienda-cb" value="${escapeAttr(t.domain)}" ${sel.has(t.domain) ? "checked" : ""}>
+              <b>${escapeHtml(t.shop_name || t.domain)}</b>
+              <small>${t.status !== "active" ? "Desactivada" : escapeHtml(t.domain.replace(".myshopify.com", ""))}</small>
+            </label>`).join("")}
+        </div>
+        <div class="muted" style="font-size:11.5px;margin-top:10px;line-height:1.4;">Solo verá los datos de las tiendas marcadas, en todas las secciones.</div>
+      </div>
     </div>`;
 }
 // undefined = no se tocan; null = todas; array = solo esas. Lanza si no marca ninguna.
