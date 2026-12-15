@@ -19138,12 +19138,21 @@ async function checkNotificaciones() {
   try {
     const ahora60 = new Date(); ahora60.setDate(ahora60.getDate() - 60);
     const desde60 = ahora60.toISOString().split("T")[0];
-    const res = await fetch(`${API_BASE}/api/orders?from=${desde60}&light=1&page=1&limit=1000`, {
-      headers: { Authorization: "Bearer " + getActiveToken() }
-    });
-    const raw = await res.json();
-    const orders = Array.isArray(raw) ? raw : (raw?.orders || []);
-    if (!Array.isArray(orders) || !orders.length) return;
+    // Todas las páginas: con más de 1000 pedidos en 60 días, los más antiguos
+    // (justo los que se entregan tarde) se quedaban fuera y su entrega no se avisaba.
+    const orders = [];
+    for (let pag = 1; pag <= 30; pag++) {
+      const res = await fetch(`${API_BASE}/api/orders?from=${desde60}&light=1&page=${pag}&limit=1000`, {
+        headers: { Authorization: "Bearer " + getActiveToken() }
+      });
+      if (!res.ok) { if (pag === 1) return; break; }
+      const raw = await res.json();
+      const lote = Array.isArray(raw) ? raw : (raw?.orders || []);
+      if (!Array.isArray(lote) || !lote.length) break;
+      orders.push(...lote);
+      if (Array.isArray(raw) || pag >= (Number(raw?.pages) || 1)) break;
+    }
+    if (!orders.length) return;
 
     const ahora = new Date();
     const sietesDias = 7 * 24 * 60 * 60 * 1000;
