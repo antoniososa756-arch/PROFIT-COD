@@ -112,6 +112,43 @@ router.post("/login", async (req, res) => {
   }
 });
 
+// Recuperación de la cuenta admin sin depender de otro admin: con la clave
+// secreta ADMIN_RECOVERY_KEY (variable de entorno de Render, mín. 20
+// caracteres) se pone una contraseña nueva, se quita el bloqueo por intentos
+// y se reactiva la cuenta. Solo vale para cuentas admin. Sin la variable
+// configurada no hace nada. Máx. 5 claves erróneas por hora (global).
+const recuperarFallos = [];
+router.post("/recuperar-admin", async (req, res) => {
+  const clave = String(process.env.ADMIN_RECOVERY_KEY || "");
+  if (clave.length < 20) return res.status(503).json({ error: "Recuperación no configurada (falta ADMIN_RECOVERY_KEY en el servidor)." });
+  const haceUnaHora = Date.now() - 60 * 60 * 1000;
+  while (recuperarFallos.length && recuperarFallos[0] < haceUnaHora) recuperarFallos.shift();
+  if (recuperarFallos.length >= 5) return res.status(429).json({ error: "Demasiados intentos. Prueba dentro de una hora." });
+
+  const { email, recovery_key, new_password } = req.body || {};
+  const e = typeof email === "string" ? email.trim().toLowerCase() : "";
+  const k = typeof recovery_key === "string" ? recovery_key.trim() : "";
+  const crypto = require("crypto");
+  const hA = crypto.createHash("sha256").update(k).digest();
+  const hB = crypto.createHash("sha256").update(clave).digest();
+  if (!crypto.timingSafeEqual(hA, hB)) {
+    recuperarFallos.push(Date.now());
+    return res.status(401).json({ error: "Clave de recuperación incorrecta." });
+  }
+  if (typeof new_password !== "string" || new_password.trim().length < 8)
+    return res.status(400).json({ error: "La nueva contraseña debe tener mínimo 8 caracteres." });
+  try {
+    const row = await db.get("SELECT id FROM users WHERE email = ? AND role = 'admin'", [e]);
+    if (!row) return res.status(404).json({ error: "No hay ninguna cuenta admin con ese email." });
+    const hash = await bcrypt.hash(new_password.trim(), 12);
+    await db.run("UPDATE users SET password_hash = ?, failed_login_attempts = 0, locked_until = NULL, active = 1 WHERE id = ?", [hash, row.id]);
+    console.log(`[AUTH] Cuenta admin ${row.id} recuperada con la clave de recuperación`);
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(500).json({ error: "Error servidor" });
+  }
+});
+
 router.get("/me", auth, async (req, res) => {
   try {
     // Para cuentas apoyo: own_id es su propio ID, id ya apunta al padre

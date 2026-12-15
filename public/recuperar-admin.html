@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Recuperar cuenta admin · ProfitCOD</title>
+<style>
+  body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; background:#f5f6f8; margin:0; display:flex; align-items:center; justify-content:center; min-height:100vh; }
+  .box { background:#fff; border-radius:14px; box-shadow:0 4px 24px rgba(0,0,0,.08); padding:28px; width:100%; max-width:380px; }
+  h1 { font-size:20px; margin:0 0 6px; }
+  p { color:#6b7280; font-size:13px; margin:0 0 18px; }
+  label { display:block; font-size:13px; font-weight:600; margin:12px 0 6px; }
+  input { width:100%; box-sizing:border-box; padding:11px 12px; border:1px solid #e5e7eb; border-radius:9px; font-size:14px; }
+  button { width:100%; margin-top:18px; padding:12px; border:0; border-radius:9px; background:#16a34a; color:#fff; font-weight:700; font-size:14px; cursor:pointer; }
+  button:disabled { opacity:.6; }
+  #msg { font-size:13px; margin-top:12px; min-height:18px; }
+  a { color:#16a34a; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>Recuperar cuenta admin</h1>
+  <p>Pon una contraseña nueva con la clave de recuperación. También se quitan el bloqueo por intentos y la desactivación.</p>
+  <label for="email">Email de la cuenta admin</label>
+  <input type="email" id="email" autocomplete="username">
+  <label for="clave">Clave de recuperación</label>
+  <input type="password" id="clave" autocomplete="off">
+  <label for="pass">Nueva contraseña (mín. 8 caracteres)</label>
+  <input type="password" id="pass" autocomplete="new-password">
+  <button id="btn">Recuperar cuenta</button>
+  <div id="msg"></div>
+  <div style="margin-top:14px;"><a href="/login.html">← Volver a iniciar sesión</a></div>
+</div>
+<script>
+document.getElementById("btn").onclick = async () => {
+  const msg = document.getElementById("msg"), btn = document.getElementById("btn");
+  msg.style.color = "#dc2626"; msg.textContent = "";
+  btn.disabled = true;
+  try {
+    const res = await fetch("/api/auth/recuperar-admin", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: document.getElementById("email").value,
+        recovery_key: document.getElementById("clave").value,
+        new_password: document.getElementById("pass").value
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { msg.textContent = data.error || "Error"; btn.disabled = false; return; }
+    msg.style.color = "#16a34a";
+    msg.textContent = "✅ Cuenta recuperada. Ya puedes iniciar sesión con la nueva contraseña.";
+    setTimeout(() => { location.href = "/login.html"; }, 2500);
+  } catch { msg.textContent = "Error de conexión con el servidor"; btn.disabled = false; }
+};
+</script>
+</body>
+</html>

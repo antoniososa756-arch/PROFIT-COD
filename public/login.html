@@ -525,11 +525,10 @@ window.login = async function () {
     const data = await res.json();
 
     if (!res.ok) {
-      if (res.status === 403) {
-        error.textContent = "Tu cuenta está desactivada. Contacta al administrador.";
-      } else {
-        error.textContent = "Usuario o contraseña incorrectos";
-      }
+      // El mensaje real del servidor: bloqueo de 24 h por intentos fallidos,
+      // intentos restantes, cuenta desactivada...
+      error.textContent = (data && data.error) ||
+        (res.status === 403 ? "Tu cuenta está desactivada. Contacta al administrador." : "Usuario o contraseña incorrectos");
       btn.disabled = false;
       btn.textContent = "Inicia sesión";
       return;
