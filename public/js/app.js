@@ -5808,7 +5808,7 @@ if (id === "gastos-ads") {
           style="padding:7px 12px;border:1px solid #374151;border-radius:8px;font-size:13px;background:var(--card);color:var(--text);font-family:inherit;">
           ${Array.from({length:27},(_,i)=>2024+i).map(y=>`<option value="${y}" ${y===new Date().getFullYear()?"selected":""}>${y}</option>`).join("")}
         </select>
-        ${BTN_META_AUTO}
+        ${metaAutoVisible() ? BTN_META_AUTO : ""}
         </div>
       <div id="ads-table-wrap" style="overflow-x:auto;margin:0 auto;"></div>
     `;
@@ -7569,7 +7569,7 @@ function switchFacturasTab(key) {
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           Importar CSV Meta Ads
         </button>
-        ${BTN_META_AUTO}
+        ${metaAutoVisible() ? BTN_META_AUTO : ""}
               </div>
       <div id="ads-table-wrap" style="overflow-x:auto;"></div>
     `;
@@ -12310,7 +12310,11 @@ const BTN_META_AUTO = `<button onclick="abrirMetaAuto()"
 (function(){ if (document.getElementById("ma-tile-css")) return; const st=document.createElement("style"); st.id="ma-tile-css";
   st.textContent=".ma-tile:has(input:checked){border-color:#0866FF !important;background:rgba(8,102,255,.07);} .ma-tile:hover{border-color:#0866FF88 !important;}";
   document.head.appendChild(st); })();
+// De momento solo para el admin: hasta que Meta apruebe la app (acceso
+// avanzado a ads_read) los clientes y las cuentas de apoyo no pueden conectar.
+function metaAutoVisible() { return currentUser?.role === "Administrador"; }
 async function abrirMetaAuto() {
+  if (!metaAutoVisible()) return;
   document.getElementById("meta-auto-modal")?.remove();
   const h = { Authorization: "Bearer " + getActiveToken(), "Content-Type": "application/json" };
   const ov = document.createElement("div");
