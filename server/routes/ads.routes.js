@@ -88,8 +88,30 @@ router.delete("/meta/accesos/:id", auth, async (req, res) => {
 
 // Cuentas publicitarias de todos los accesos de Facebook
 router.get("/meta/cuentas-facebook", auth, async (req, res) => {
-  try { res.json(await meta.cuentasDeAccesos(req.user.id)); }
-  catch (e) { res.status(500).json({ error: e.message }); }
+  try {
+    const r = await meta.cuentasDeAccesos(req.user.id);
+    // Marcar las ocultas y a qué tienda(s) está ya conectada cada una
+    const ocultas = new Set((await db.all("SELECT ad_account_id FROM meta_ads_ocultas WHERE user_id = ?", [req.user.id])).map(x => x.ad_account_id));
+    const con = await db.all(
+      `SELECT c.ad_account_id, COALESCE((SELECT s.shop_name FROM shops s WHERE s.user_id = c.user_id AND s.shop_domain = c.shop_domain AND s.status <> 'deleted' ORDER BY (s.status = 'active') DESC LIMIT 1), c.shop_domain) AS tienda
+       FROM meta_ads_cuentas c WHERE c.user_id = ?`, [req.user.id]);
+    const conectadaA = {};
+    for (const c of con) (conectadaA[c.ad_account_id] ||= []).push(c.tienda);
+    r.cuentas = r.cuentas.map(c => ({ ...c, oculta: ocultas.has(c.id), conectada_a: conectadaA[c.id] || [] }));
+    res.json(r);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Ocultar / volver a mostrar una cuenta publicitaria en la lista para elegir
+router.post("/meta/ocultas", auth, async (req, res) => {
+  const cuenta = meta.normalizarCuenta(req.body?.ad_account_id);
+  if (!cuenta) return res.status(400).json({ error: "Cuenta no válida" });
+  try {
+    await meta.ensureTablaOauth();
+    if (req.body?.ocultar) await db.run("INSERT INTO meta_ads_ocultas (user_id, ad_account_id) VALUES (?, ?) ON CONFLICT DO NOTHING", [req.user.id, cuenta]);
+    else await db.run("DELETE FROM meta_ads_ocultas WHERE user_id = ? AND ad_account_id = ?", [req.user.id, cuenta]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: "Error BD" }); }
 });
 
 // Cuentas publicitarias que ve un código de acceso pegado

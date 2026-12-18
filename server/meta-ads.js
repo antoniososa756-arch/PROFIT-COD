@@ -219,6 +219,9 @@ async function ensureTablaOauth() {
     updated_at TEXT,
     UNIQUE (user_id, clave)
   )`);
+  // Cuentas publicitarias que el usuario ha ocultado de la lista para elegir
+  // (Meta sigue dando acceso a cuentas de conexiones anteriores)
+  await db.run(`CREATE TABLE IF NOT EXISTS meta_ads_ocultas (user_id INTEGER NOT NULL, ad_account_id TEXT NOT NULL, PRIMARY KEY (user_id, ad_account_id))`);
   // Paso del acceso único anterior (meta_ads_oauth) a la tabla de accesos
   await db.run(`CREATE TABLE IF NOT EXISTS meta_ads_oauth (user_id INTEGER PRIMARY KEY, token_cifrado TEXT NOT NULL, expira TEXT, fb_nombre TEXT, updated_at TEXT)`);
   await db.run(`INSERT INTO meta_ads_accesos (user_id, clave, nombre, token_cifrado, expira, updated_at)

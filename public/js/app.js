@@ -12333,7 +12333,7 @@ async function abrirMetaAuto() {
           <label style="font-size:14px;font-weight:600;color:var(--text);">1. Portfolios / Facebook conectados</label>
           <div id="ma-fb" style="margin:5px 0 8px;font-size:15px;color:var(--muted);">Cargando...</div>
           <label style="font-size:14px;font-weight:600;color:var(--text);">2. Cuenta publicitaria</label>
-          <div id="ma-cuenta" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;max-height:300px;overflow-y:auto;margin:6px 0 14px;padding:2px;"><div style="color:var(--muted);font-size:15px;grid-column:1/-1;">Primero conecta con Facebook</div></div>
+          <div id="ma-cuenta" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:8px;max-height:340px;overflow-y:auto;margin:6px 0 14px;padding:2px;"><div style="color:var(--muted);font-size:15px;grid-column:1/-1;">Primero conecta con Facebook</div></div>
           <label style="font-size:14px;font-weight:600;color:var(--text);">3. Tienda a la que va el gasto</label>
           <select id="ma-tienda" style="${inp}margin:5px 0 12px;"><option value="">Cargando tiendas...</option></select>
           <label style="font-size:14px;font-weight:600;color:var(--text);">4. Solo campañas cuyo nombre contenga <span style="font-weight:400;color:var(--muted);">(opcional, si esta cuenta publicitaria lleva varias tiendas)</span></label>
@@ -12370,7 +12370,7 @@ async function abrirMetaAuto() {
       box.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
         if (!confirm("¿Quitar esta conexión? El gasto ya guardado se queda como está.")) return;
         await fetch(`${API_BASE}/api/ads/meta/conexiones/${b.dataset.del}`, { method: "DELETE", headers: h });
-        pintarLista();
+        pintarLista(); if (modoFb) cargarCuentasFb();
       });
       const bs = box.querySelector("#ma-sync");
       if (bs) bs.onclick = async () => {
@@ -12390,14 +12390,37 @@ async function abrirMetaAuto() {
   }).catch(() => {});
 
   let modoFb = false;
-  const pintarCuentas = (sel, j) => {
-    sel.innerHTML = j.map((a, i) => `<label class="ma-tile" style="display:flex;gap:10px;align-items:flex-start;padding:12px 13px;border:1.5px solid var(--border);border-radius:10px;cursor:pointer;">
-        <input type="radio" name="ma-cuenta-r" value="${escapeHtml(a.id)}" data-acceso="${a.acceso_id || ""}" ${i === 0 ? "checked" : ""} style="margin-top:3px;accent-color:#0866FF;width:17px;height:17px;flex-shrink:0;">
-        <span style="min-width:0;">
+  // Tarjetas de cuentas publicitarias. Las ocultas (botón Ocultar) no salen
+  // salvo con «Mostrar ocultas»; cada tarjeta dice si ya está conectada.
+  let todasCuentas = [], verOcultas = false;
+  const pintarCuentas = (sel, lista) => {
+    if (lista) todasCuentas = lista;
+    const previa = ov.querySelector('input[name="ma-cuenta-r"]:checked')?.value;
+    const nOcultas = todasCuentas.filter(a => a.oculta).length;
+    const visibles = todasCuentas.filter(a => verOcultas || !a.oculta);
+    const marcada = visibles.some(a => a.id === previa) ? previa : visibles[0]?.id;
+    const btnMini = "background:none;border:1px solid var(--border);border-radius:6px;padding:2px 8px;font-size:12px;color:var(--muted);cursor:pointer;font-family:inherit;";
+    sel.innerHTML = (visibles.length ? visibles.map(a => `<label class="ma-tile" style="display:flex;gap:10px;align-items:flex-start;padding:12px 13px;border:1.5px solid var(--border);border-radius:10px;cursor:pointer;${a.oculta ? "opacity:.55;" : ""}">
+        <input type="radio" name="ma-cuenta-r" value="${escapeHtml(a.id)}" data-acceso="${a.acceso_id || ""}" ${a.id === marcada ? "checked" : ""} style="margin-top:3px;accent-color:#0866FF;width:17px;height:17px;flex-shrink:0;">
+        <span style="min-width:0;flex:1;">
           <span style="display:block;font-weight:700;font-size:15px;color:var(--text);">${escapeHtml(a.nombre || a.id)}${a.activa === false ? ` <span style="color:#dc2626;font-weight:500;">(inactiva)</span>` : ""}</span>
           <span style="display:block;font-size:13px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere;">${escapeHtml(a.id)}${a.moneda ? ` · <span style="white-space:nowrap;">${escapeHtml(a.moneda)}</span>` : ""}</span>
           ${a.acceso_nombre ? `<span style="display:block;font-size:13px;color:var(--muted);">de ${escapeHtml(a.acceso_nombre)}</span>` : ""}
-        </span></label>`).join("");
+          ${a.conectada_a?.length ? `<span style="display:block;font-size:13px;color:#16a34a;font-weight:600;margin-top:2px;">✓ Conectada a ${a.conectada_a.map(escapeHtml).join(", ")}</span>` : ""}
+        </span>
+        <button type="button" data-ocultar="${escapeHtml(a.id)}" data-v="${a.oculta ? "0" : "1"}" style="${btnMini}">${a.oculta ? "Mostrar" : "Ocultar"}</button>
+      </label>`).join("") : `<div style="color:var(--muted);font-size:15px;grid-column:1/-1;">Todas las cuentas están ocultas.</div>`)
+      + (nOcultas ? `<div style="grid-column:1/-1;"><button type="button" id="ma-ver-ocultas" style="${btnMini}font-size:13px;">${verOcultas ? "Esconder las ocultas" : `Mostrar ocultas (${nOcultas})`}</button></div>` : "");
+    sel.querySelectorAll("[data-ocultar]").forEach(b => b.onclick = async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const ocultar = b.dataset.v === "1";
+      const c = todasCuentas.find(x => x.id === b.dataset.ocultar);
+      if (c) c.oculta = ocultar;
+      pintarCuentas(sel);
+      fetch(`${API_BASE}/api/ads/meta/ocultas`, { method: "POST", headers: h, body: JSON.stringify({ ad_account_id: b.dataset.ocultar, ocultar }) }).catch(() => {});
+    });
+    const bv = sel.querySelector("#ma-ver-ocultas");
+    if (bv) bv.onclick = (e) => { e.preventDefault(); verOcultas = !verOcultas; pintarCuentas(sel); };
   };
   // Cuentas publicitarias de TODOS los Facebook conectados (el tuyo, el de tu socio...)
   const cargarCuentasFb = async () => {
@@ -12503,7 +12526,7 @@ async function abrirMetaAuto() {
       const r = await fetch(`${API_BASE}/api/ads/meta/conexiones`, { method: "POST", headers: h, body: JSON.stringify(body) });
       const j = await r.json();
       if (!r.ok) msg(j.error || "Error");
-      else { msg("✅ Conectada. Trayendo el gasto de los últimos 90 días (puede tardar un minuto)...", true); ov.querySelector("#ma-filtro").value = ""; setTimeout(pintarLista, 4000); }
+      else { msg("✅ Conectada. Trayendo el gasto de los últimos 90 días (puede tardar un minuto)...", true); ov.querySelector("#ma-filtro").value = ""; cargarCuentasFb(); setTimeout(pintarLista, 4000); }
     } catch { msg("Error de conexión"); }
     b.disabled = false; b.textContent = "Conectar";
   };
