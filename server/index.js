@@ -161,7 +161,8 @@ app.use("/api/gmail", (req, res, next) => {
 const BUILD_VERSION = String(Date.now());
 const INDEX_HTML_TEMPLATE = fs.readFileSync(path.resolve(__dirname, "../public/index.html"), "utf8")
   .replace('src="/js/app.js"', `src="/js/app.js?v=${BUILD_VERSION}"`)
-  .replace('href="/css/styles.css"', `href="/css/styles.css?v=${BUILD_VERSION}"`);
+  .replace('href="/css/styles.css"', `href="/css/styles.css?v=${BUILD_VERSION}"`)
+  .replace('src="/js/whatbot.js"', `src="/js/whatbot.js?v=${BUILD_VERSION}"`);
 
 function sendIndexHtml(req, res) {
   res.set("Cache-Control", "no-cache");

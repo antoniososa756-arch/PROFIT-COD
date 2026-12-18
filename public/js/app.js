@@ -486,6 +486,8 @@ if (location.pathname.includes("login")) {
           const conOrigen = !!nav?.origen && !!nav?.ids?.map(Number).includes(Number(_pathParts[1]));
           loadApp(conOrigen ? nav.origen : "pedidos");
           abrirDetallePedido(_pathParts[1], conOrigen ? { navIds: nav.ids, origen: nav.origen } : {});
+        } else if (_pathParts[0] === "whatbot") {
+          loadApp("whatbot:" + (_pathParts[1] || "chat"));
         } else if (VALID_ROUTE_SECTIONS.includes(_pathParts[0])) {
           geLeerUrl(_pathParts);
           loadApp(_pathParts[0]);
@@ -925,6 +927,7 @@ function restoreFromPath(pathname) {
     else window.abrirDetallePedido(parts[1]);
     return;
   }
+  if (parts[0] === "whatbot" && currentUser?.role === "Administrador") { abrirWhatbot(parts[1] || "chat"); return; }
   geLeerUrl(parts);
   const id = VALID_ROUTE_SECTIONS.includes(parts[0]) ? parts[0] : (localStorage.getItem("section") || "metricas");
   setSection(id);
@@ -1288,7 +1291,11 @@ function loadApp(section) {
       };
     });
 
-    setSection(section);
+    // "whatbot:chat" = recarga estando en WhatBot (URL /whatbot/chat)
+    if (String(section).startsWith("whatbot:")) {
+      if (currentUser?.role === "Administrador") abrirWhatbot(section.slice(8));
+      else setSection(localStorage.getItem("section") || "metricas");
+    } else setSection(section);
     ensureOutsideClose();
     loadSidebarReembolsos();
     updateOrderLimitBanner();
@@ -2838,6 +2845,7 @@ function abrirWhatbot(sec) {
   geBotonFlotante(null);
   try { window.__seccionAbort?.abort(); } catch {}
   window.__currentRoute = { type: "whatbot", id: sec };
+  _syncUrlForRoute("/whatbot/" + sec);
   marcarApp("whatbot");
   document.querySelectorAll(".menu-item").forEach((i) => i.classList.remove("active"));
   document.querySelector('.menu-item[data-wb="' + sec + '"]')?.classList.add("active");
