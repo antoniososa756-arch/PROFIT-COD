@@ -1143,6 +1143,9 @@ function loadApp(section) {
         <div class="menu-item" data-wb="integraciones">
           ${icons["tiendas"] || ""}Integraciones
         </div>
+        <div class="menu-item" data-wb="automatizaciones">
+          <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Automatizaciones
+        </div>
         <div class="divider"></div>
         <div class="menu-item" data-wb="plan">
           ${icons["plan"] || ""}Plan de facturación
@@ -2834,6 +2837,7 @@ function cambiarApp(app) {
 const WB_SECCIONES = {
   chat:          { titulo: "Chat",                sub: "Conversaciones de WhatsApp con tus clientes", icono: "💬", texto: "Aquí verás y responderás los chats de WhatsApp." },
   integraciones: { titulo: "Integraciones",       sub: "Conecta tu número de WhatsApp Business",       icono: "🔌", texto: "Aquí conectarás tu número de WhatsApp Business (Meta)." },
+  automatizaciones: { titulo: "Automatizaciones", sub: "Mensajes automáticos según el estado del pedido", icono: "⚡", texto: "Aquí crearás los mensajes automáticos: confirmación del pedido, aviso de envío, en reparto, incidencias…" },
   plan:          { titulo: "Plan de facturación", sub: "Tu plan de WhatBot",                          icono: "💳", texto: "Aquí irán los planes y la facturación de WhatBot." },
 };
 
