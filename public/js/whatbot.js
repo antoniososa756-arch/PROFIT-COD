@@ -416,17 +416,28 @@
     const c = chatActivo();
     if (!c) return;
     if (st.real && st.modo !== "nota") {
+      // Un solo envio a la vez: la caja se vacia al momento y no se puede repetir con Enter
+      if (st.enviando) return;
+      st.enviando = true;
       const btn = raiz.querySelector("#wb-enviar");
-      if (btn) btn.disabled = true;
+      if (btn) { btn.disabled = true; btn.style.opacity = ".6"; }
+      ta.value = "";
+      ta.style.height = "auto";
+      const uid = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
       try {
-        await api("/chats/" + c.id + "/enviar", { method: "POST", body: JSON.stringify({ texto: txt }) });
-        ta.value = "";
+        await api("/chats/" + c.id + "/enviar", { method: "POST", body: JSON.stringify({ texto: txt, uid }) });
         await cargarMensajes(c);
         await cargarChats();
         refrescarSuave();
       } catch (e) {
+        if (!ta.value) ta.value = txt; // devolver el texto para no perderlo
         if (typeof showToast === "function") showToast("No se pudo enviar", e.message, "#dc2626"); else alert(e.message);
-      } finally { if (btn) btn.disabled = false; ta.focus(); }
+      } finally {
+        st.enviando = false;
+        const b2 = raiz.querySelector("#wb-enviar");
+        if (b2) { b2.disabled = false; b2.style.opacity = ""; }
+        raiz.querySelector("#wb-texto")?.focus();
+      }
       return;
     }
     if (st.real) (notasLocales[c.id] = notasLocales[c.id] || []).push({ de: "agente", tipo: "nota", texto: txt, at: new Date().toISOString(), por: currentUserNombre() });

@@ -342,7 +342,17 @@ router.get("/chats/:id/mensajes", async (req, res) => {
   } catch (e) { res.status(500).json({ error: "Error cargando los mensajes" }); }
 });
 
+// Envios ya hechos (uid del navegador): si llega repetido no se manda otra vez a Meta
+const enviosRecientes = new Map();
 router.post("/chats/:id/enviar", async (req, res) => {
+  const uid = String(req.body?.uid || "").slice(0, 40);
+  if (uid) {
+    const ahoraMs = Date.now();
+    for (const [k, t] of enviosRecientes) if (ahoraMs - t > 10 * 60 * 1000) enviosRecientes.delete(k);
+    const clave = req.user.id + ":" + uid;
+    if (enviosRecientes.has(clave)) return res.json({ ok: true, repetido: true });
+    enviosRecientes.set(clave, ahoraMs);
+  }
   try {
     await ensureTablas();
     const texto = String(req.body?.texto || "").trim();
