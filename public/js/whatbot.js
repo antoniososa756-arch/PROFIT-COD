@@ -587,3 +587,79 @@
     });
   };
 })();
+
+// =====================================================================
+// WHATBOT — Automatizaciones (4 apartados)
+// =====================================================================
+(function () {
+  const PESTANAS = [
+    { id: "respuestas", icono: "💬", titulo: "Respuestas automáticas", desc: "Contesta solo cuando el cliente escribe ciertas palabras (hola, precio, envío…).",
+      vacio: "Aún no tienes respuestas automáticas.", boton: "+ Nueva respuesta automática" },
+    { id: "templates-auto", icono: "📨", titulo: "Templates automáticos", desc: "Plantillas que se envían solas según el estado del pedido (nuevo, enviado, en reparto…).",
+      vacio: "Aún no tienes templates automáticos.", boton: "+ Nuevo template automático" },
+    { id: "templates-resp", icono: "🗂️", titulo: "Templates respuestas", desc: "Respuestas guardadas para usarlas en el chat con un clic (escribiendo /).",
+      vacio: "Aún no tienes templates de respuesta.", boton: "+ Nuevo template de respuesta" },
+    { id: "webhook", icono: "🔗", titulo: "Webhook Workflows", desc: "Recibe datos de otras apps (Shopify, formularios…) por webhook y lanza flujos de mensajes.",
+      vacio: "Aún no tienes workflows por webhook.", boton: "+ Nuevo workflow" },
+  ];
+
+  function estilos() {
+    if (document.getElementById("wb-aut-css")) return;
+    const s = document.createElement("style");
+    s.id = "wb-aut-css";
+    s.textContent = `
+      .wba{display:flex;flex-direction:column;gap:18px}
+      .wba-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+      .wba-tab{display:flex;gap:12px;align-items:flex-start;text-align:left;padding:16px;border:1.5px solid var(--border);border-radius:14px;background:#fff;cursor:pointer;font:inherit;color:inherit;transition:.15s}
+      body.dark .wba-tab{background:var(--card)}
+      .wba-tab:hover{border-color:#7dd3fc;background:#f8fcff}
+      .wba-tab.activo{border-color:#0ea5e9;background:#f0f9ff;box-shadow:0 0 0 3px rgba(14,165,233,.12)}
+      .wba-tab i{font-style:normal;width:42px;height:42px;border-radius:12px;background:#e0f2fe;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0}
+      .wba-tab.activo i{background:#0ea5e9}
+      .wba-tab b{display:block;font-size:14.5px;font-weight:800;margin-bottom:3px}
+      .wba-tab.activo b{color:#0369a1}
+      .wba-tab small{display:block;font-size:12px;color:#6b7280;line-height:1.45}
+      .wba-panel{border:1px solid var(--border);border-radius:14px;background:#fff;min-height:320px;display:flex;flex-direction:column}
+      body.dark .wba-panel{background:var(--card)}
+      .wba-cab{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border)}
+      .wba-cab h3{margin:0;font-size:17px;font-weight:800}
+      .wba-nuevo{height:38px;padding:0 16px;border:none;border-radius:10px;background:#0ea5e9;color:#fff;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
+      .wba-nuevo:hover{background:#0284c7}
+      .wba-vacio{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:40px 20px;text-align:center;color:#6b7280;font-size:14px}
+      .wba-vacio div{font-size:44px;line-height:1}
+      @media (max-width:1100px){.wba-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    `;
+    document.head.appendChild(s);
+  }
+
+  window.wbRenderAutomatizaciones = function (box) {
+    estilos();
+    box.className = "card";
+    box.style.padding = "0";
+    box.style.border = "none";
+    box.style.background = "transparent";
+    let actual = localStorage.getItem("wbAutTab");
+    if (!PESTANAS.some((p) => p.id === actual)) actual = PESTANAS[0].id;
+
+    const pintar = () => {
+      const p = PESTANAS.find((x) => x.id === actual);
+      box.innerHTML = `
+        <div class="wba">
+          <div class="wba-tabs">
+            ${PESTANAS.map((x) => `<button class="wba-tab ${x.id === actual ? "activo" : ""}" data-tab="${x.id}"><i>${x.icono}</i><span><b>${x.titulo}</b><small>${x.desc}</small></span></button>`).join("")}
+          </div>
+          <div class="wba-panel">
+            <div class="wba-cab"><h3>${p.icono} ${p.titulo}</h3><button class="wba-nuevo" id="wba-nuevo">${p.boton}</button></div>
+            <div class="wba-vacio"><div>${p.icono}</div><b style="color:inherit">${p.vacio}</b><span>${p.desc}</span><span style="color:#0ea5e9;font-weight:600;font-size:12.5px">En construcción · solo visible para el administrador</span></div>
+          </div>
+        </div>`;
+    };
+    pintar();
+
+    box.onclick = (e) => {
+      const t = e.target.closest("[data-tab]");
+      if (t) { actual = t.dataset.tab; localStorage.setItem("wbAutTab", actual); pintar(); return; }
+      if (e.target.closest("#wba-nuevo") && typeof showToast === "function") showToast("Próximamente", "Esta función estará disponible al conectar WhatsApp", "#0ea5e9");
+    };
+  };
+})();

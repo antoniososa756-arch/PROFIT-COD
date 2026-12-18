@@ -2813,6 +2813,7 @@ function limpiarCajaWhatbot(box) {
   if (!box || !box.dataset.wb) return;
   delete box.dataset.wb;
   box.style.padding = ""; box.style.border = ""; box.style.background = "";
+  box.onclick = null;
 }
 
 function marcarApp(app) {
@@ -2861,9 +2862,10 @@ function abrirWhatbot(sec) {
   if (s) s.textContent = info.sub;
   if (c) c.textContent = info.titulo;
   const box = document.getElementById("cardBox");
-  const RENDER_WB = { chat: window.wbRenderChat, integraciones: window.wbRenderIntegraciones };
+  const RENDER_WB = { chat: window.wbRenderChat, integraciones: window.wbRenderIntegraciones, automatizaciones: window.wbRenderAutomatizaciones };
   if (box && typeof RENDER_WB[sec] === "function") {
     uiEntrada(box);
+    limpiarCajaWhatbot(box);
     box.dataset.wb = "1";
     RENDER_WB[sec](box);
   } else if (box) {
