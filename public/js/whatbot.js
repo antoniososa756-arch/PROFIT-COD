@@ -12,63 +12,9 @@
   const hora = (d) => new Date(d).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
   const fecha = (d) => new Date(d).toLocaleString("es-ES", { day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-  // ---------------- Datos de ejemplo ----------------
-  const hoy = new Date();
-  const t = (h, m) => { const d = new Date(hoy); d.setHours(h, m, 0, 0); return d.toISOString(); };
-  const PLANTILLA_CONFIRMACION = {
-    texto: "📦 *Confirma tu pedido*\n\n–*Nombre:* Lucía Romero\n–*Dirección:* Calle Mayor 12, 3ºB\n–*Código postal:* 28013\n–*Teléfono de contacto:* +34 600 111 222\n\n✏️ Si necesitas modificar algo, escríbenos por este chat antes de que enviemos tu paquete.\n\n✅ Si todos los datos son correctos, pulsa *PEDIDO CORRECTO*.\n\n🚚 ¡Pronto recibirás el número de seguimiento para rastrear tu pedido!",
-    botones: ["PEDIDO CORRECTO"],
-  };
-
-  const DEMO = [
-    {
-      id: 1, nombre: "Lucía Romero", tel: "+34 600 111 222", tienda: "AURA", etiqueta: "confirmación", noLeidos: 0,
-      desde: t(12, 1), ultimaVez: t(20, 23), idioma: "Español", pais: "España", zona: "+01:00", email: "", estadoBot: "activo",
-      mensajes: [
-        { de: "bot", tipo: "plantilla", ...PLANTILLA_CONFIRMACION, at: t(12, 1), por: "Automatización", leido: true },
-        { de: "cliente", texto: "Mandadme la talla 42, la 40 me queda pequeña", at: t(13, 57) },
-        { de: "agente", texto: "Vale, te cambiamos a la 42 y te llega el lunes", cita: "Mandadme la talla 42, la 40 me queda pequeña", at: t(20, 10), por: "Admin", leido: true },
-        { de: "cliente", texto: "Ok gracias", at: t(20, 23) },
-      ],
-    },
-    {
-      id: 2, nombre: "Andrés Gil", tel: "+34 611 222 333", tienda: "ZAHURU", etiqueta: "confirmación", noLeidos: 1,
-      desde: t(9, 40), ultimaVez: t(20, 7), idioma: "Español", pais: "España", zona: "+01:00", email: "andres@ejemplo.com", estadoBot: "activo",
-      mensajes: [
-        { de: "bot", tipo: "plantilla", ...PLANTILLA_CONFIRMACION, at: t(9, 40), por: "Automatización", leido: true },
-        { de: "cliente", texto: "Muy bien, muchísimas gracias 😊", at: t(20, 7) },
-      ],
-    },
-    {
-      id: 3, nombre: "Marta Delgado", tel: "+34 622 333 444", tienda: "AURA", etiqueta: "incidencia", noLeidos: 1,
-      desde: t(10, 5), ultimaVez: t(19, 49), idioma: "Español", pais: "España", zona: "+01:00", email: "", estadoBot: "pausado",
-      mensajes: [
-        { de: "bot", texto: "Hola Marta 👋 El repartidor no pudo entregar tu pedido. ¿Cuándo te viene bien que vuelva a pasar?", at: t(10, 5), por: "Automatización", leido: true },
-        { de: "cliente", texto: "Mañana por la tarde estoy en casa", at: t(19, 40) },
-        { de: "cliente", texto: "Sí", at: t(19, 49) },
-      ],
-    },
-    {
-      id: 4, nombre: "Javier Ortega", tel: "+34 633 444 555", tienda: "CLAUCIN", etiqueta: "", noLeidos: 0,
-      desde: t(8, 30), ultimaVez: t(19, 39), idioma: "Español", pais: "España", zona: "+01:00", email: "", estadoBot: "activo",
-      mensajes: [
-        { de: "bot", texto: "🚚 Tu pedido ya está en camino. Número de seguimiento: 0263 1234 5678", at: t(8, 30), por: "Automatización", leido: true },
-        { de: "cliente", texto: "Muchísimas gracias, esto nos alegra el día", at: t(19, 39) },
-      ],
-    },
-    {
-      id: 5, nombre: "Sara Medina", tel: "+34 644 555 666", tienda: "ZAHURU", etiqueta: "confirmación", noLeidos: 1,
-      desde: t(11, 15), ultimaVez: t(19, 20), idioma: "Español", pais: "España", zona: "+01:00", email: "", estadoBot: "activo",
-      mensajes: [
-        { de: "bot", tipo: "plantilla", ...PLANTILLA_CONFIRMACION, at: t(11, 15), por: "Automatización", leido: true },
-        { de: "cliente", texto: "Vale gracias", at: t(19, 20) },
-      ],
-    },
-  ];
-
   // ---------------- Estado ----------------
-  let chats = DEMO;
-  const st = { activo: chats[0].id, busqueda: "", modo: "responder", filtro: "todos", real: false };
+  let chats = [];
+  const st = { activo: null, busqueda: "", modo: "responder", filtro: "todos", real: true, cargando: true, sinNumero: false };
   const chatActivo = () => chats.find((c) => c.id === st.activo) || chats[0];
   const ultimo = (c) => c.mensajes.length ? c.mensajes[c.mensajes.length - 1] : { de: c._ultDe || "cliente", texto: c._ultTexto || "", at: c._ultAt || c.desde };
   const notasLocales = {}; // notas internas del modo real (aun no se guardan en el servidor)
@@ -277,7 +223,9 @@
       .filter((c) => !q || (c.nombre + " " + c.tel + " " + c.mensajes.map((m) => m.texto).join(" ")).toLowerCase().includes(q))
       .filter((c) => st.filtro === "todos" || (st.filtro === "noleidos" ? c.noLeidos > 0 : c.estadoBot === "pausado"))
       .sort((a, b) => new Date(ultimo(b).at) - new Date(ultimo(a).at));
-    if (!lista.length) return st.real && !chats.length ? `<div class="wb-vacio">Aún no hay conversaciones.<br>Cuando un cliente escriba a tu número de WhatsApp aparecerá aquí.</div>` : `<div class="wb-vacio">No hay chats que coincidan.</div>`;
+    if (st.cargando) return `<div class="wb-vacio">Cargando chats…</div>`;
+    if (st.sinNumero) return `<div class="wb-vacio">No tienes ningún número de WhatsApp conectado.</div>`;
+    if (!lista.length) return !chats.length ? `<div class="wb-vacio">Aún no hay conversaciones.<br>Cuando un cliente escriba a tu número de WhatsApp aparecerá aquí.</div>` : `<div class="wb-vacio">No hay chats que coincidan.</div>`;
     return lista.map((c) => {
       const u = ultimo(c);
       const quien = u.de === "cliente" ? "Cliente" : u.de === "bot" ? "Bot" : "Agente";
@@ -315,7 +263,9 @@
   }
 
   function htmlConversacion(c) {
-    if (!c) return st.real && !chats.length ? `<div class="wb-vacio">💬 Tu número ya está conectado. Los mensajes que te escriban aparecerán aquí en unos segundos.</div>` : `<div class="wb-vacio">Elige un chat de la lista.</div>`;
+    if (!c && st.cargando) return `<div class="wb-vacio">Cargando…</div>`;
+    if (!c && st.sinNumero) return `<div class="wb-vacio" style="flex-direction:column;gap:12px">🔌 Conecta tu número de WhatsApp para ver aquí tus conversaciones.<button onclick="abrirWhatbot('integraciones')" style="border:none;background:#22c55e;color:#fff;font:inherit;font-weight:700;padding:10px 18px;border-radius:10px;cursor:pointer">Ir a Integraciones</button></div>`;
+    if (!c) return !chats.length ? `<div class="wb-vacio">💬 Tu número ya está conectado. Los mensajes que te escriban aparecerán aquí en unos segundos.</div>` : `<div class="wb-vacio">Elige un chat de la lista.</div>`;
     const nota = st.modo === "nota";
     return `
       <div class="wb-cab">
@@ -388,7 +338,7 @@
         <h4>Automatizaciones</h4>
         <div class="wb-datos"><div style="font-size:12px;color:#6b7280">Aquí verás los flujos activos de este cliente (confirmación, envío, incidencias…).</div></div>
       </div>
-      ${st.real ? "" : `<div class="wb-aviso-demo">⚠️ Conversaciones de <b>ejemplo</b>. Cuando conectes tu número en <b>Integraciones</b> aparecerán los chats reales.</div>`}`;
+`;
   }
 
   // ---------------- Render y eventos ----------------
@@ -517,17 +467,16 @@
       if (e.target.id === "wb-texto" && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); }
     });
 
+    st.cargando = true; st.sinNumero = false; chats = []; st.activo = null;
     pintar();
     api("/conexiones").then(async (cons) => {
-      if (!cons.length) return; // sin numero conectado: se quedan los chats de ejemplo
-      st.real = true;
-      chats = [];
-      st.activo = null;
+      st.cargando = false;
+      if (!cons.length) { st.sinNumero = true; pintar(); return; }
       await cargarChats();
       if (chatActivo()) await cargarMensajes(chatActivo());
       pintar();
       arrancarSondeo();
-    }).catch(() => {});
+    }).catch(() => { st.cargando = false; st.sinNumero = true; pintar(); });
   };
 })();
 
