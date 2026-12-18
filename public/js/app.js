@@ -965,6 +965,7 @@ function loadApp(section) {
   <div class="layout">
     <div id="sidebar-backdrop" onclick="closeSidebarMobile()"></div>
     <div class="sidebar" id="sidebar">
+      <div class="sb-app sb-pc">
       <div class="logo-zone">
         <div class="logo-wrapper">
           <div style="cursor:default;display:flex;flex-direction:column;align-items:center;gap:4px;">
@@ -1094,6 +1095,57 @@ function loadApp(section) {
           </div>
         </div>
       </div>` : ""}
+      </div>
+
+      <div class="sb-app sb-wb">
+        <div class="logo-zone">
+          <div class="logo-wrapper">
+            <div style="cursor:default;display:flex;flex-direction:column;align-items:center;gap:4px;">
+              <svg width="48" height="34" viewBox="0 0 48 34" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="wb-screen" x1="0" y1="0" x2="48" y2="34" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#0284c7"/>
+                    <stop offset="100%" stop-color="#38bdf8"/>
+                  </linearGradient>
+                </defs>
+                <rect x="1" y="28" width="46" height="4" rx="2" fill="#d4d4d4"/>
+                <rect x="8" y="27" width="32" height="2" rx="1" fill="#e3e3e3"/>
+                <rect x="5" y="3" width="38" height="26" rx="4" fill="#1e293b"/>
+                <rect x="7" y="5" width="34" height="22" rx="3" fill="#0f172a"/>
+                <rect x="8" y="6" width="32" height="20" rx="2" fill="url(#wb-screen)" opacity="0.15"/>
+                <rect x="8" y="6" width="32" height="4" rx="2" fill="#38bdf8"/>
+                <!-- Burbujas de chat -->
+                <rect x="10" y="12.5" width="15" height="4.5" rx="2.25" fill="#334155"/>
+                <rect x="21" y="18.5" width="17" height="4.5" rx="2.25" fill="#38bdf8" opacity="0.9"/>
+                <rect x="10" y="12.5" width="9" height="4.5" rx="2.25" fill="#7dd3fc" opacity="0.55"/>
+              </svg>
+              <svg width="110" height="22" viewBox="0 0 110 22" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="wb-text" x1="0" y1="0" x2="110" y2="0" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#0284c7"/>
+                    <stop offset="55%" stop-color="#38bdf8"/>
+                    <stop offset="100%" stop-color="#7dd3fc"/>
+                  </linearGradient>
+                </defs>
+                <text x="55" y="17" text-anchor="middle" font-family="'Segoe UI',system-ui,sans-serif" font-size="16" font-weight="800" letter-spacing="2" fill="url(#wb-text)">WHATBOT</text>
+              </svg>
+              <div style="font-size:9px;font-weight:700;letter-spacing:1.6px;color:#7dd3fc;opacity:.85;margin-top:-4px;">DE PROFITCOD</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="menu-item" data-wb="chat">
+          <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Chat
+        </div>
+        <div class="menu-item" data-wb="integraciones">
+          ${icons["tiendas"] || ""}Integraciones
+        </div>
+        <div class="divider"></div>
+        <div class="menu-item" data-wb="plan">
+          ${icons["plan"] || ""}Plan de facturación
+        </div>
+        <div class="spacer"></div>
+      </div>
       <div style="padding:8px 4px;border-top:1px solid var(--border);text-align:center;font-size:10px;color:var(--muted);line-height:1.4;">
         © 2026 <a href="https://profitcod.com" style="color:#22c55e;text-decoration:none;font-weight:600;">ProfitCOD</a>
       </div>
@@ -1224,6 +1276,7 @@ function loadApp(section) {
     document.querySelectorAll(".menu-item").forEach((el) => {
       el.onclick = () => {
         if (window.innerWidth <= 1024) closeSidebarMobile();
+        if (el.dataset.wb) { abrirWhatbot(el.dataset.wb); return; }
         setSection(el.dataset.id);
       };
     });
@@ -2748,6 +2801,7 @@ function uiEntrada(el) {
 function marcarApp(app) {
   document.getElementById("appsw-profitcod")?.classList.toggle("activo", app === "profitcod");
   document.getElementById("appsw-whatbot")?.classList.toggle("activo", app === "whatbot");
+  document.body.classList.toggle("app-whatbot", app === "whatbot");
 }
 
 function cambiarApp(app) {
@@ -2759,28 +2813,44 @@ function cambiarApp(app) {
     avisoWhatbotProximamente();
     return;
   }
+  abrirWhatbot(localStorage.getItem("wbSection") || "chat");
+}
+
+const WB_SECCIONES = {
+  chat:          { titulo: "Chat",                sub: "Conversaciones de WhatsApp con tus clientes", icono: "💬", texto: "Aquí verás y responderás los chats de WhatsApp." },
+  integraciones: { titulo: "Integraciones",       sub: "Conecta tu número de WhatsApp Business",       icono: "🔌", texto: "Aquí conectarás tu número de WhatsApp Business (Meta)." },
+  plan:          { titulo: "Plan de facturación", sub: "Tu plan de WhatBot",                          icono: "💳", texto: "Aquí irán los planes y la facturación de WhatBot." },
+};
+
+function abrirWhatbot(sec) {
+  if (currentUser?.role !== "Administrador") { avisoWhatbotProximamente(); return; }
+  if (!WB_SECCIONES[sec]) sec = "chat";
+  localStorage.setItem("wbSection", sec);
   gePestanaQuitar();
   geBotonFlotante(null);
   try { window.__seccionAbort?.abort(); } catch {}
-  window.__currentRoute = { type: "app", id: "whatbot" };
-  document.querySelectorAll(".menu-item").forEach((i) => i.classList.remove("active"));
+  window.__currentRoute = { type: "whatbot", id: sec };
   marcarApp("whatbot");
+  document.querySelectorAll(".menu-item").forEach((i) => i.classList.remove("active"));
+  document.querySelector('.menu-item[data-wb="' + sec + '"]')?.classList.add("active");
+  const info = WB_SECCIONES[sec];
   const t = document.getElementById("title");
   const s = document.getElementById("subtitle");
   const c = document.getElementById("crumb");
-  if (t) t.textContent = "WhatBot";
-  if (s) s.textContent = "Mensajes automáticos de WhatsApp";
-  if (c) c.textContent = "WhatBot";
+  if (t) t.textContent = info.titulo;
+  if (s) s.textContent = info.sub;
+  if (c) c.textContent = info.titulo;
   const box = document.getElementById("cardBox");
   if (box) {
+    uiEntrada(box);
     box.className = "card";
     box.innerHTML = `
       <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:72px 24px;text-align:center;gap:14px;">
-        <div style="font-size:46px;line-height:1;">💬</div>
-        <div style="font-size:22px;font-weight:800;">WhatBot</div>
+        <div style="font-size:46px;line-height:1;">${info.icono}</div>
+        <div style="font-size:22px;font-weight:800;">${info.titulo}</div>
         <div style="font-size:14px;color:var(--muted);max-width:440px;line-height:1.7;">
-          Zona en construcción (solo visible para el administrador).<br>
-          Aquí irá el bot de mensajes de WhatsApp.
+          ${info.texto}<br>
+          <span style="color:#0ea5e9;font-weight:600;">En construcción · solo visible para el administrador</span>
         </div>
       </div>`;
   }
@@ -17088,6 +17158,7 @@ window.abrirDetallePedido = async function(orderId, opts = {}) {
   const origen = window.__orderNavOrigen || "pedidos";
   // El botón "Confirmar pedido" solo para pedidos abiertos desde Confirmar pedidos
   geBotonFlotante(origen === "gestion-ecom" && (window.__geTab || "confirmar") === "confirmar" ? orderId : null);
+  marcarApp("profitcod");
   document.querySelectorAll(".menu-item").forEach((i) => i.classList.remove("active"));
   document.querySelector(`.menu-item[data-id="${origen}"]`)?.classList.add("active");
 
