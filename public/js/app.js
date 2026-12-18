@@ -1116,8 +1116,8 @@ function loadApp(section) {
               </div>
 
               <div class="app-switch">
-                <button type="button" id="appsw-profitcod" class="app-switch-btn activo" onclick="cambiarApp('profitcod')">PROFITCOD</button>
-                <button type="button" id="appsw-whatbot" class="app-switch-btn" onclick="cambiarApp('whatbot')">WHATBOT</button>
+                <button type="button" id="appsw-profitcod" class="app-switch-btn activo" onclick="cambiarApp('profitcod')">ProfitCOD</button>
+                <button type="button" id="appsw-whatbot" class="app-switch-btn" onclick="cambiarApp('whatbot')">WhatBot</button>
               </div>
             </div>
 
