@@ -2339,6 +2339,12 @@ body:not(.dark) .rejilla tbody tr:hover td { background: #f7f7f7 !important; }
 body:not(.dark) .rejilla .fila-total td { font-weight: 700; }
 body:not(.dark) .rejilla .fila-balance td { background: #1a1a1a !important; color: #fff !important; border-color: #16a34a !important; }
 body:not(.dark) .rejilla td.ads-sel { background: #e8edf5 !important; outline: 2px solid #1a1a1a !important; }
+/* Gastos Ads: fila del día en curso (hora de España) siempre en verde claro,
+   un poco más oscuro al pasar el ratón; la selección tipo Excel manda. */
+body:not(.dark) .rejilla tbody tr.ads-fila-hoy td:not(.ads-sel) { background: #e3f7e9 !important; }
+body:not(.dark) .rejilla tbody tr.ads-fila-hoy:hover td:not(.ads-sel) { background: #d2f1dc !important; }
+body.dark .rejilla tbody tr.ads-fila-hoy td:not(.ads-sel) { background: rgba(34,197,94,.16) !important; }
+body.dark .rejilla tbody tr.ads-fila-hoy:hover td:not(.ads-sel) { background: rgba(34,197,94,.24) !important; }
 
 /* Gestión Ecom: pestaña de la etiqueta del almacén, colgada de la línea del
    título (a la derecha) y su panel desplegable para editarla */
