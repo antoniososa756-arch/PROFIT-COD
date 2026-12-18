@@ -2416,3 +2416,11 @@ body.dark .rejilla tbody tr.ads-fila-hoy:hover td:not(.ads-sel) { background: rg
 /* Registro de llamadas: la × de borrar solo al pasar el ratón */
 .ge-llamada .ge-llamada-borrar { opacity: 0; transition: opacity .15s; }
 .ge-llamada:hover .ge-llamada-borrar { opacity: 1; }
+
+/* Selector de app PROFITCOD / WHATBOT en la barra superior */
+.app-switch { display:flex; align-items:center; gap:4px; margin-left:14px; padding:3px; border-radius:999px; background:#262626; border:1px solid #3d3d3d; flex-shrink:0; }
+.app-switch-btn { border:none; background:transparent; color:#b5b5b5; font-size:11px; font-weight:800; letter-spacing:.6px; padding:5px 13px; border-radius:999px; cursor:pointer; white-space:nowrap; transition:background .15s, color .15s; }
+.app-switch-btn:hover { color:#fff; background:#333; }
+.app-switch-btn.activo { background:#22c55e; color:#fff; }
+#appsw-whatbot.activo { background:#25d366; color:#0b2e17; }
+@media (max-width: 640px) { .app-switch { margin-left:6px; } .app-switch-btn { padding:5px 9px; font-size:10px; } }

@@ -1114,6 +1114,11 @@ function loadApp(section) {
                 <span>›</span>
                 <strong id="crumb"></strong>
               </div>
+
+              <div class="app-switch">
+                <button type="button" id="appsw-profitcod" class="app-switch-btn activo" onclick="cambiarApp('profitcod')">PROFITCOD</button>
+                <button type="button" id="appsw-whatbot" class="app-switch-btn" onclick="cambiarApp('whatbot')">WHATBOT</button>
+              </div>
             </div>
 
             <div class="topbar-center">
@@ -2736,7 +2741,71 @@ function uiEntrada(el) {
   el.classList.add("ui-entrada");
 }
 
+// =========================
+// SELECTOR DE APP: PROFITCOD / WHATBOT
+// WhatBot solo lo ve el admin (en construccion); el resto ve un aviso.
+// =========================
+function marcarApp(app) {
+  document.getElementById("appsw-profitcod")?.classList.toggle("activo", app === "profitcod");
+  document.getElementById("appsw-whatbot")?.classList.toggle("activo", app === "whatbot");
+}
+
+function cambiarApp(app) {
+  if (app === "profitcod") {
+    setSection(localStorage.getItem("section") || "metricas");
+    return;
+  }
+  if (currentUser?.role !== "Administrador") {
+    avisoWhatbotProximamente();
+    return;
+  }
+  gePestanaQuitar();
+  geBotonFlotante(null);
+  try { window.__seccionAbort?.abort(); } catch {}
+  window.__currentRoute = { type: "app", id: "whatbot" };
+  document.querySelectorAll(".menu-item").forEach((i) => i.classList.remove("active"));
+  marcarApp("whatbot");
+  const t = document.getElementById("title");
+  const s = document.getElementById("subtitle");
+  const c = document.getElementById("crumb");
+  if (t) t.textContent = "WhatBot";
+  if (s) s.textContent = "Mensajes automáticos de WhatsApp";
+  if (c) c.textContent = "WhatBot";
+  const box = document.getElementById("cardBox");
+  if (box) {
+    box.className = "card";
+    box.innerHTML = `
+      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:72px 24px;text-align:center;gap:14px;">
+        <div style="font-size:46px;line-height:1;">💬</div>
+        <div style="font-size:22px;font-weight:800;">WhatBot</div>
+        <div style="font-size:14px;color:var(--muted);max-width:440px;line-height:1.7;">
+          Zona en construcción (solo visible para el administrador).<br>
+          Aquí irá el bot de mensajes de WhatsApp.
+        </div>
+      </div>`;
+  }
+  closeAllDrops();
+  closeSearchDrop();
+}
+
+function avisoWhatbotProximamente() {
+  document.getElementById("whatbot-aviso")?.remove();
+  const ov = document.createElement("div");
+  ov.id = "whatbot-aviso";
+  ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:99999;padding:20px;";
+  ov.innerHTML = `
+    <div style="background:var(--card,#fff);color:var(--text,#111);border-radius:18px;max-width:440px;width:100%;padding:36px 28px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.35);">
+      <div style="font-size:48px;line-height:1;margin-bottom:14px;">🚀</div>
+      <div style="font-size:21px;font-weight:900;letter-spacing:.3px;line-height:1.35;">ESTAMOS TRABAJANDO EN ALGO INCREÍBLE PARA TI</div>
+      <div style="font-size:14px;color:var(--muted,#6b6b6b);margin-top:10px;line-height:1.6;">WhatBot llegará muy pronto a ProfitCOD.</div>
+      <button type="button" style="margin-top:22px;background:#22c55e;color:#fff;border:none;border-radius:10px;padding:11px 28px;font-size:14px;font-weight:700;cursor:pointer;">Entendido</button>
+    </div>`;
+  ov.addEventListener("click", (e) => { if (e.target === ov || e.target.tagName === "BUTTON") ov.remove(); });
+  document.body.appendChild(ov);
+}
+
 function setSection(id) {
+  marcarApp("profitcod");
   gePestanaQuitar(); // pestaña de la etiqueta de Gestión Ecom (vive fuera de cardBox)
   geBotonFlotante(null); // botón "Confirmar pedido" del detalle
   // Cuentas apoyo nunca pueden ver el plan de facturación
