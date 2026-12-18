@@ -374,4 +374,62 @@ router.post("/chats/:id/enviar", async (req, res) => {
   }
 });
 
+// ---------------- Templates y nuevo chat ----------------
+// Texto visible de un template (cuerpo); los que llevan variables {{1}} aun no se pueden enviar desde aqui
+function cuerpoTemplate(t) {
+  const b = (t.components || []).find((x) => x.type === "BODY");
+  return b ? b.text || "" : "";
+}
+function tieneVariables(t) {
+  return (t.components || []).some((x) => /\{\{\s*[\w.]+\s*\}\}/.test(x.text || "") || (x.type === "HEADER" && x.format && x.format !== "TEXT"));
+}
+
+router.get("/plantillas", async (req, res) => {
+  try {
+    await ensureTablas();
+    const cons = await db.all(`SELECT id, waba_id, numero, nombre, token_cifrado FROM wa_conexiones WHERE user_id = ? ORDER BY id`, [req.user.id]);
+    const out = [];
+    for (const c of cons) {
+      try {
+        const r = await graph("GET", `${c.waba_id}/message_templates?fields=name,language,status,category,components&limit=200`, descifrar(c.token_cifrado));
+        for (const t of r.data || []) {
+          if (t.status !== "APPROVED") continue;
+          out.push({ conexion_id: c.id, numero: c.numero, nombre: t.name, idioma: t.language, categoria: t.category, texto: cuerpoTemplate(t), variables: tieneVariables(t) });
+        }
+      } catch (e) { console.error("[whatbot] plantillas:", e.message); }
+    }
+    res.json(out);
+  } catch (e) { res.status(500).json({ error: "Error cargando los templates" }); }
+});
+
+// Empezar un chat con un numero que aun no ha escrito: Meta exige un template aprobado
+router.post("/nuevo-chat", async (req, res) => {
+  try {
+    await ensureTablas();
+    const { conexion_id, telefono, plantilla, idioma, texto } = req.body || {};
+    const waId = soloDigitos(telefono);
+    if (waId.length < 8 || waId.length > 15) return res.status(400).json({ error: "Escribe el número completo con el prefijo del país (por ejemplo +34 600 000 000)" });
+    if (!plantilla || !idioma) return res.status(400).json({ error: "Elige un template" });
+    const con = await db.get(`SELECT * FROM wa_conexiones WHERE id = ? AND user_id = ?`, [conexion_id, req.user.id]);
+    if (!con) return res.status(404).json({ error: "Número de WhatsApp no encontrado" });
+    const r = await graph("POST", `${con.phone_number_id}/messages`, descifrar(con.token_cifrado), {
+      messaging_product: "whatsapp", to: waId, type: "template", template: { name: plantilla, language: { code: idioma } },
+    });
+    const wamid = r.messages && r.messages[0] && r.messages[0].id;
+    const realWa = (r.contacts && r.contacts[0] && r.contacts[0].wa_id) || waId;
+    const cid = await contactoDe(con, realWa, null);
+    const at = ahora();
+    const cuerpo = String(texto || "").trim() || `[Template: ${plantilla}]`;
+    await db.run(
+      `INSERT INTO wa_mensajes (user_id, conexion_id, contacto_id, direccion, tipo, texto, wamid, estado, por, created_at)
+       VALUES (?, ?, ?, 'out', 'template', ?, ?, 'enviado', ?, ?)`,
+      [req.user.id, con.id, cid, cuerpo, wamid || null, req.user.email || "Admin", at]);
+    await db.run(`UPDATE wa_contactos SET ultimo_at = ?, ultimo_texto = ?, ultimo_de = 'agente' WHERE id = ?`, [at, cuerpo.slice(0, 300), cid]);
+    res.json({ ok: true, contacto_id: cid });
+  } catch (e) {
+    console.error("[whatbot] nuevo-chat:", e.message);
+    res.status(400).json({ error: e.message });
+  }
+});
+
 module.exports = { router, webhookVerificar, webhookRecibir, ensureTablas, procesarCambio, VERIFY_TOKEN };

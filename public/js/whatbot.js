@@ -436,6 +436,71 @@
     raiz.querySelector("#wb-texto")?.focus();
   }
 
+  // ---------------- Nuevo chat (primer mensaje con template) ----------------
+  async function abrirNuevoChat() {
+    document.getElementById("wb-nuevo-modal")?.remove();
+    const ov = document.createElement("div");
+    ov.id = "wb-nuevo-modal";
+    ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:99999;padding:16px";
+    ov.innerHTML = `
+      <div style="background:#fff;color:#1f2937;border-radius:16px;width:100%;max-width:520px;box-shadow:0 20px 60px rgba(0,0,0,.3);overflow:hidden">
+        <div style="padding:16px 20px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;justify-content:space-between">
+          <b style="font-size:16px">💬 Nuevo chat</b>
+          <button data-cerrar style="border:none;background:none;font-size:22px;cursor:pointer;color:#6b7280;line-height:1">×</button>
+        </div>
+        <div style="padding:18px 20px;display:flex;flex-direction:column;gap:14px;font-size:13.5px">
+          <div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:10px 12px;color:#0c4a6e;line-height:1.5;font-size:12.5px">
+            ℹ️ Meta obliga a que el <b>primer mensaje</b> a alguien que no te ha escrito (o que lleva más de 24 h sin escribirte) sea un <b>template aprobado</b>. Cuando el cliente responda, podrás escribirle libremente durante 24 h.
+          </div>
+          <label style="display:flex;flex-direction:column;gap:6px;font-weight:700">Número del cliente (con prefijo del país)
+            <input id="wbn-tel" placeholder="+34 600 000 000" value="+34 " style="height:40px;border:1px solid #d1d5db;border-radius:9px;padding:0 12px;font:inherit;font-weight:500">
+          </label>
+          <label style="display:flex;flex-direction:column;gap:6px;font-weight:700">Template
+            <select id="wbn-pl" style="height:40px;border:1px solid #d1d5db;border-radius:9px;padding:0 10px;font:inherit;font-weight:500"><option>Cargando templates…</option></select>
+          </label>
+          <div id="wbn-prev" style="background:#e0f2fe;border:1px solid #bae6fd;border-radius:12px;padding:10px 12px;white-space:pre-wrap;line-height:1.5;min-height:44px;color:#374151"></div>
+        </div>
+        <div style="padding:14px 20px;border-top:1px solid #e5e7eb;display:flex;justify-content:flex-end;gap:10px">
+          <button data-cerrar style="height:40px;padding:0 16px;border:1px solid #d1d5db;background:#fff;border-radius:10px;font:inherit;font-weight:700;cursor:pointer">Cancelar</button>
+          <button id="wbn-enviar" disabled style="height:40px;padding:0 18px;border:none;background:#22c55e;color:#fff;border-radius:10px;font:inherit;font-weight:800;cursor:pointer;opacity:.6">Enviar template</button>
+        </div>
+      </div>`;
+    document.body.appendChild(ov);
+    const cerrar = () => ov.remove();
+    ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest("[data-cerrar]")) cerrar(); });
+    const sel = ov.querySelector("#wbn-pl"), prev = ov.querySelector("#wbn-prev"), btn = ov.querySelector("#wbn-enviar");
+    let lista = [];
+    try { lista = await api("/plantillas"); } catch (e) { sel.innerHTML = "<option>No se pudieron cargar</option>"; prev.textContent = e.message; return; }
+    const usables = lista.filter((t) => !t.variables);
+    if (!usables.length) {
+      sel.innerHTML = "<option>No hay templates aprobados sin variables</option>";
+      prev.textContent = "Crea y aprueba un template en Meta (o en Automatizaciones, cuando esté listo) para poder iniciar chats.";
+      return;
+    }
+    sel.innerHTML = usables.map((t, i) => `<option value="${i}">${esc(t.nombre)} · ${esc(t.idioma)}${t.categoria ? " · " + esc(t.categoria.toLowerCase()) : ""}</option>`).join("");
+    const pintarPrev = () => { const t = usables[Number(sel.value)]; prev.innerHTML = t ? formato(t.texto || "(template sin texto)") : ""; };
+    sel.onchange = pintarPrev; pintarPrev();
+    btn.disabled = false; btn.style.opacity = "";
+    btn.onclick = async () => {
+      const t = usables[Number(sel.value)];
+      const tel = ov.querySelector("#wbn-tel").value;
+      btn.disabled = true; btn.textContent = "Enviando…";
+      try {
+        const r = await api("/nuevo-chat", { method: "POST", body: JSON.stringify({ conexion_id: t.conexion_id, telefono: tel, plantilla: t.nombre, idioma: t.idioma, texto: t.texto }) });
+        cerrar();
+        st.sinNumero = false; st.cargando = false;
+        await cargarChats();
+        st.activo = r.contacto_id;
+        await cargarMensajes(chatActivo());
+        pintar();
+        if (typeof showToast === "function") showToast("Template enviado", "Cuando el cliente responda podrás escribirle libremente.", "#22c55e");
+      } catch (e) {
+        btn.disabled = false; btn.textContent = "Enviar template";
+        if (typeof showToast === "function") showToast("No se pudo enviar", e.message, "#dc2626"); else alert(e.message);
+      }
+    };
+  }
+
   function currentUserNombre() {
     try { return (typeof currentUser !== "undefined" && (currentUser?.name || currentUser?.email)) || "Admin"; } catch { return "Admin"; }
   }
@@ -455,6 +520,7 @@
               <input id="wb-buscar" placeholder="Buscar por nombre, teléfono o mensaje…" value="${esc(st.busqueda)}">
               <button class="wb-ibtn lleno" title="Filtrar">${ICO.filtro}</button>
               <button class="wb-ibtn" id="wb-refrescar" title="Actualizar">${ICO.refrescar}</button>
+              <button class="wb-ibtn lleno" id="wb-nuevo" title="Nuevo chat" style="background:#22c55e;border-color:#22c55e">${ICO.adjuntar}</button>
             </div>
             <div class="wb-filtros">
               <button class="wb-filtro ${st.filtro === "todos" ? "activo" : ""}" data-filtro="todos">Todos</button>
@@ -495,6 +561,7 @@
         return;
       }
       if (e.target.closest("#wb-enviar")) { enviar(); return; }
+      if (e.target.closest("#wb-nuevo")) { abrirNuevoChat(); return; }
       if (e.target.closest("#wb-refrescar")) {
         if (st.real) cargarChats().then(() => cargarMensajes(chatActivo())).then(() => pintar()).catch(() => {});
         else pintar();
