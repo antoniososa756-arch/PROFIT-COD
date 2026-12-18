@@ -1,0 +1,376 @@
+// =====================================================================
+// WHATBOT — WhatsApp Cloud API (Meta)
+//
+// - Conexion de numeros con el "Registro insertado" de Meta (Embedded
+//   Signup): el navegador abre la ventana de Facebook con el config_id
+//   (META_WA_CONFIG_ID) y nos devuelve un "code" + waba_id + phone_number_id.
+//   Aqui se canjea el code por un token de usuario del sistema (no caduca),
+//   se suscribe la app a la cuenta de WhatsApp (para recibir el webhook) y se
+//   registra el numero en la Cloud API.
+// - Webhook (/api/whatsapp/webhook): Meta avisa de mensajes entrantes y de
+//   estados (enviado / entregado / leido / fallido). Firma X-Hub-Signature-256
+//   con META_APP_SECRET.
+// - Chats: contactos + mensajes guardados en la BD; responder con texto libre
+//   dentro de la ventana de 24 h.
+//
+// De momento solo para la cuenta admin (WhatBot en construccion).
+// =====================================================================
+const express = require("express");
+const crypto = require("crypto");
+const db = require("./db");
+const { cifrar, descifrar } = require("./incidencias-mrw");
+
+const VERSION = process.env.META_API_VERSION || "v24.0";
+const API = `https://graph.facebook.com/${VERSION}`;
+const CONFIG_ID = process.env.META_WA_CONFIG_ID || "1178363238018862";
+const VERIFY_TOKEN = process.env.WA_VERIFY_TOKEN || "profitcod_whatbot_webhook";
+
+let tablasListas = false;
+async function ensureTablas() {
+  if (tablasListas) return;
+  await db.run(`CREATE TABLE IF NOT EXISTS wa_conexiones (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    waba_id TEXT NOT NULL,
+    phone_number_id TEXT NOT NULL UNIQUE,
+    numero TEXT,
+    nombre TEXT,
+    token_cifrado TEXT NOT NULL,
+    pin_cifrado TEXT,
+    estado TEXT DEFAULT 'activo',
+    calidad TEXT,
+    nombre_estado TEXT,
+    coexistencia BOOLEAN DEFAULT false,
+    last_error TEXT,
+    created_at TEXT
+  )`);
+  await db.run(`CREATE TABLE IF NOT EXISTS wa_contactos (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    conexion_id INTEGER NOT NULL,
+    wa_id TEXT NOT NULL,
+    nombre TEXT,
+    ultimo_entrante TEXT,
+    ultimo_at TEXT,
+    ultimo_texto TEXT,
+    ultimo_de TEXT,
+    no_leidos INTEGER DEFAULT 0,
+    created_at TEXT,
+    UNIQUE (conexion_id, wa_id)
+  )`);
+  await db.run(`CREATE TABLE IF NOT EXISTS wa_mensajes (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    conexion_id INTEGER NOT NULL,
+    contacto_id INTEGER NOT NULL,
+    direccion TEXT NOT NULL,
+    tipo TEXT,
+    texto TEXT,
+    wamid TEXT UNIQUE,
+    estado TEXT,
+    error TEXT,
+    por TEXT,
+    created_at TEXT
+  )`);
+  await db.run(`CREATE INDEX IF NOT EXISTS wa_mensajes_contacto_idx ON wa_mensajes (contacto_id, id)`);
+  tablasListas = true;
+}
+
+// ---------------- Graph API ----------------
+async function graph(metodo, ruta, token, cuerpo) {
+  const url = `${API}/${ruta}`;
+  const opts = { method: metodo, headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30000) };
+  if (cuerpo) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(cuerpo); }
+  const r = await fetch(url, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) {
+    const e = j.error || {};
+    const err = new Error(e.error_user_msg || e.message || `Meta respondió HTTP ${r.status}`);
+    err.meta = e;
+    throw err;
+  }
+  return j;
+}
+
+async function canjearCodigo(code) {
+  const url = new URL(`${API}/oauth/access_token`);
+  url.searchParams.set("client_id", process.env.META_APP_ID || "");
+  url.searchParams.set("client_secret", process.env.META_APP_SECRET || "");
+  url.searchParams.set("code", code);
+  const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error((j.error && j.error.message) || "Meta no devolvió el acceso");
+  return j.access_token;
+}
+
+async function infoNumero(phoneId, token) {
+  return graph("GET", `${phoneId}?fields=display_phone_number,verified_name,quality_rating,name_status,code_verification_status,platform_type`, token);
+}
+
+const ahora = () => new Date().toISOString();
+const soloDigitos = (s) => String(s || "").replace(/\D/g, "");
+
+// ---------------- Conectar un numero ----------------
+async function conectar(userId, { code, waba_id, phone_number_id, coexistencia }) {
+  await ensureTablas();
+  if (!code || !waba_id || !phone_number_id) throw new Error("Faltan datos de la conexión (vuelve a intentarlo)");
+  const wabaId = soloDigitos(waba_id), phoneId = soloDigitos(phone_number_id);
+
+  const token = await canjearCodigo(code);
+
+  // Recibir el webhook de esta cuenta de WhatsApp en nuestra app
+  await graph("POST", `${wabaId}/subscribed_apps`, token);
+
+  let info = await infoNumero(phoneId, token).catch(() => ({}));
+  let pin = null, errorRegistro = null;
+  // Numeros nuevos: hay que registrarlos en la Cloud API (con un PIN de 2 pasos).
+  // Los de la app WhatsApp Business (coexistencia) ya estan activos: no se registran.
+  if (!coexistencia) {
+    pin = String(crypto.randomInt(100000, 1000000));
+    try {
+      await graph("POST", `${phoneId}/register`, token, { messaging_product: "whatsapp", pin });
+      info = await infoNumero(phoneId, token).catch(() => info);
+    } catch (e) {
+      // "ya registrado" no es un error real
+      if (!/already registered|ya est/i.test(e.message)) errorRegistro = e.message;
+    }
+  }
+
+  const fila = {
+    numero: info.display_phone_number || "",
+    nombre: info.verified_name || "",
+    calidad: info.quality_rating || "",
+    nombre_estado: info.name_status || "",
+  };
+  const existe = await db.get(`SELECT id, user_id FROM wa_conexiones WHERE phone_number_id = ?`, [phoneId]);
+  if (existe && existe.user_id !== userId) throw new Error("Este número ya está conectado en otra cuenta de ProfitCOD");
+  if (existe) {
+    await db.run(
+      `UPDATE wa_conexiones SET waba_id = ?, numero = ?, nombre = ?, token_cifrado = ?, pin_cifrado = COALESCE(?, pin_cifrado),
+         estado = 'activo', calidad = ?, nombre_estado = ?, coexistencia = ?, last_error = ? WHERE id = ?`,
+      [wabaId, fila.numero, fila.nombre, cifrar(token), pin ? cifrar(pin) : null, fila.calidad, fila.nombre_estado, !!coexistencia, errorRegistro, existe.id]
+    );
+    return existe.id;
+  }
+  const r = await db.get(
+    `INSERT INTO wa_conexiones (user_id, waba_id, phone_number_id, numero, nombre, token_cifrado, pin_cifrado, estado, calidad, nombre_estado, coexistencia, last_error, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'activo', ?, ?, ?, ?, ?) RETURNING id`,
+    [userId, wabaId, phoneId, fila.numero, fila.nombre, cifrar(token), pin ? cifrar(pin) : null, fila.calidad, fila.nombre_estado, !!coexistencia, errorRegistro, ahora()]
+  );
+  return r.id;
+}
+
+// ---------------- Webhook ----------------
+function firmaValida(req) {
+  const secreto = process.env.META_APP_SECRET;
+  const firma = req.get("x-hub-signature-256") || "";
+  if (!secreto || !req.rawBody || !firma.startsWith("sha256=")) return false;
+  const esperado = "sha256=" + crypto.createHmac("sha256", secreto).update(req.rawBody).digest("hex");
+  const a = Buffer.from(firma), b = Buffer.from(esperado);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function textoDeMensaje(m) {
+  switch (m.type) {
+    case "text": return m.text?.body || "";
+    case "button": return m.button?.text || m.button?.payload || "";
+    case "interactive": return m.interactive?.button_reply?.title || m.interactive?.list_reply?.title || "";
+    case "image": return "📷 Imagen" + (m.image?.caption ? `: ${m.image.caption}` : "");
+    case "video": return "🎬 Vídeo" + (m.video?.caption ? `: ${m.video.caption}` : "");
+    case "audio": return m.audio?.voice ? "🎤 Nota de voz" : "🎵 Audio";
+    case "document": return "📄 " + (m.document?.filename || "Documento");
+    case "sticker": return "Sticker";
+    case "location": return "📍 Ubicación";
+    case "contacts": return "👤 Contacto";
+    case "reaction": return `Reacción ${m.reaction?.emoji || ""}`.trim();
+    default: return `[${m.type || "mensaje"}]`;
+  }
+}
+
+async function contactoDe(con, waId, nombre) {
+  const r = await db.get(
+    `INSERT INTO wa_contactos (user_id, conexion_id, wa_id, nombre, created_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (conexion_id, wa_id) DO UPDATE SET nombre = COALESCE(EXCLUDED.nombre, wa_contactos.nombre)
+     RETURNING id`,
+    [con.user_id, con.id, waId, nombre || null, ahora()]
+  );
+  return r.id;
+}
+
+async function procesarCambio(value) {
+  const phoneId = value?.metadata?.phone_number_id;
+  if (!phoneId) return;
+  const con = await db.get(`SELECT id, user_id FROM wa_conexiones WHERE phone_number_id = ?`, [String(phoneId)]);
+  if (!con) return;
+
+  const nombres = {};
+  for (const c of value.contacts || []) nombres[c.wa_id] = c.profile?.name || null;
+
+  for (const m of value.messages || []) {
+    const waId = m.from;
+    const cid = await contactoDe(con, waId, nombres[waId]);
+    const texto = textoDeMensaje(m);
+    const at = m.timestamp ? new Date(Number(m.timestamp) * 1000).toISOString() : ahora();
+    const ins = await db.get(
+      `INSERT INTO wa_mensajes (user_id, conexion_id, contacto_id, direccion, tipo, texto, wamid, estado, created_at)
+       VALUES (?, ?, ?, 'in', ?, ?, ?, 'recibido', ?) ON CONFLICT (wamid) DO NOTHING RETURNING id`,
+      [con.user_id, con.id, cid, m.type || "text", texto, m.id, at]
+    );
+    if (!ins) continue; // repetido (Meta reintenta)
+    await db.run(
+      `UPDATE wa_contactos SET ultimo_entrante = ?, ultimo_at = ?, ultimo_texto = ?, ultimo_de = 'cliente', no_leidos = no_leidos + 1 WHERE id = ?`,
+      [at, at, texto.slice(0, 300), cid]
+    );
+  }
+
+  const ORDEN = { enviado: 1, sent: 1, delivered: 2, read: 3, failed: 4 };
+  for (const s of value.statuses || []) {
+    const err = s.errors && s.errors[0] ? `${s.errors[0].code}: ${s.errors[0].title || s.errors[0].message || ""}` : null;
+    const actual = await db.get(`SELECT id, estado FROM wa_mensajes WHERE wamid = ?`, [s.id]);
+    if (!actual) continue;
+    // No retroceder (a veces "delivered" llega despues de "read")
+    if ((ORDEN[actual.estado] || 0) > (ORDEN[s.status] || 0) && s.status !== "failed") continue;
+    await db.run(`UPDATE wa_mensajes SET estado = ?, error = COALESCE(?, error) WHERE id = ?`, [s.status, err, actual.id]);
+  }
+}
+
+function webhookVerificar(req, res) {
+  if (req.query["hub.mode"] === "subscribe" && req.query["hub.verify_token"] === VERIFY_TOKEN) {
+    return res.status(200).send(String(req.query["hub.challenge"] || ""));
+  }
+  res.sendStatus(403);
+}
+
+async function webhookRecibir(req, res) {
+  if (!firmaValida(req)) return res.sendStatus(401);
+  res.sendStatus(200); // responder rapido; Meta reintenta si tardamos
+  try {
+    await ensureTablas();
+    for (const entry of req.body?.entry || []) {
+      for (const ch of entry.changes || []) {
+        if (ch.field === "messages") await procesarCambio(ch.value);
+      }
+    }
+  } catch (e) {
+    console.error("[whatbot] webhook:", e.message);
+  }
+}
+
+// ---------------- API para el panel ----------------
+const router = express.Router();
+
+// WhatBot en construccion: solo el admin
+router.use((req, res, next) => {
+  if (req.user?.role !== "admin") return res.status(403).json({ error: "WhatBot aún no está disponible" });
+  next();
+});
+
+router.get("/config", (req, res) => {
+  res.json({ configurado: !!(process.env.META_APP_ID && process.env.META_APP_SECRET), app_id: process.env.META_APP_ID || "", config_id: CONFIG_ID, version: VERSION });
+});
+
+router.post("/conectar", async (req, res) => {
+  try {
+    const id = await conectar(req.user.id, req.body || {});
+    const c = await db.get(`SELECT last_error FROM wa_conexiones WHERE id = ?`, [id]);
+    res.json({ ok: true, id, aviso: c?.last_error || null });
+  } catch (e) {
+    console.error("[whatbot] conectar:", e.message);
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.get("/conexiones", async (req, res) => {
+  try {
+    await ensureTablas();
+    const filas = await db.all(
+      `SELECT id, waba_id, phone_number_id, numero, nombre, estado, calidad, nombre_estado, coexistencia, last_error, created_at
+       FROM wa_conexiones WHERE user_id = ? ORDER BY id`, [req.user.id]);
+    res.json(filas);
+  } catch (e) { res.status(500).json({ error: "Error cargando las conexiones" }); }
+});
+
+// Refresca nombre, calidad y estado desde Meta
+router.post("/conexiones/:id/actualizar", async (req, res) => {
+  try {
+    await ensureTablas();
+    const c = await db.get(`SELECT * FROM wa_conexiones WHERE id = ? AND user_id = ?`, [req.params.id, req.user.id]);
+    if (!c) return res.status(404).json({ error: "No encontrado" });
+    const info = await infoNumero(c.phone_number_id, descifrar(c.token_cifrado));
+    await db.run(`UPDATE wa_conexiones SET numero = ?, nombre = ?, calidad = ?, nombre_estado = ?, last_error = NULL WHERE id = ?`,
+      [info.display_phone_number || c.numero, info.verified_name || c.nombre, info.quality_rating || "", info.name_status || "", c.id]);
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+router.delete("/conexiones/:id", async (req, res) => {
+  try {
+    await ensureTablas();
+    const c = await db.get(`SELECT * FROM wa_conexiones WHERE id = ? AND user_id = ?`, [req.params.id, req.user.id]);
+    if (!c) return res.status(404).json({ error: "No encontrado" });
+    // Dejar de recibir el webhook de esa cuenta (si falla, se borra igual)
+    try { await graph("DELETE", `${c.waba_id}/subscribed_apps`, descifrar(c.token_cifrado)); } catch {}
+    await db.run(`DELETE FROM wa_mensajes WHERE conexion_id = ?`, [c.id]);
+    await db.run(`DELETE FROM wa_contactos WHERE conexion_id = ?`, [c.id]);
+    await db.run(`DELETE FROM wa_conexiones WHERE id = ?`, [c.id]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.get("/chats", async (req, res) => {
+  try {
+    await ensureTablas();
+    const filas = await db.all(
+      `SELECT ct.id, ct.wa_id, ct.nombre, ct.ultimo_entrante, ct.ultimo_at, ct.ultimo_texto, ct.ultimo_de, ct.no_leidos, ct.created_at,
+              cx.numero AS numero_negocio, cx.nombre AS nombre_negocio
+       FROM wa_contactos ct JOIN wa_conexiones cx ON cx.id = ct.conexion_id
+       WHERE ct.user_id = ? ORDER BY ct.ultimo_at DESC NULLS LAST LIMIT 500`, [req.user.id]);
+    res.json(filas);
+  } catch (e) { res.status(500).json({ error: "Error cargando los chats" }); }
+});
+
+router.get("/chats/:id/mensajes", async (req, res) => {
+  try {
+    await ensureTablas();
+    const ct = await db.get(`SELECT id FROM wa_contactos WHERE id = ? AND user_id = ?`, [req.params.id, req.user.id]);
+    if (!ct) return res.status(404).json({ error: "No encontrado" });
+    const filas = await db.all(
+      `SELECT id, direccion, tipo, texto, estado, error, por, created_at FROM wa_mensajes WHERE contacto_id = ? ORDER BY id DESC LIMIT 300`, [ct.id]);
+    await db.run(`UPDATE wa_contactos SET no_leidos = 0 WHERE id = ?`, [ct.id]);
+    res.json(filas.reverse());
+  } catch (e) { res.status(500).json({ error: "Error cargando los mensajes" }); }
+});
+
+router.post("/chats/:id/enviar", async (req, res) => {
+  try {
+    await ensureTablas();
+    const texto = String(req.body?.texto || "").trim();
+    if (!texto) return res.status(400).json({ error: "Escribe un mensaje" });
+    if (texto.length > 4096) return res.status(400).json({ error: "El mensaje es demasiado largo (máx. 4096)" });
+    const ct = await db.get(
+      `SELECT ct.*, cx.phone_number_id, cx.token_cifrado FROM wa_contactos ct JOIN wa_conexiones cx ON cx.id = ct.conexion_id
+       WHERE ct.id = ? AND ct.user_id = ?`, [req.params.id, req.user.id]);
+    if (!ct) return res.status(404).json({ error: "No encontrado" });
+    // Fuera de la ventana de 24 h Meta solo deja enviar templates aprobados
+    if (!ct.ultimo_entrante || Date.now() - new Date(ct.ultimo_entrante).getTime() > 24 * 3600 * 1000) {
+      return res.status(400).json({ error: "Han pasado más de 24 h desde el último mensaje del cliente: solo puedes escribirle con un template aprobado." });
+    }
+    const r = await graph("POST", `${ct.phone_number_id}/messages`, descifrar(ct.token_cifrado), {
+      messaging_product: "whatsapp", recipient_type: "individual", to: ct.wa_id, type: "text", text: { body: texto, preview_url: true },
+    });
+    const wamid = r.messages && r.messages[0] && r.messages[0].id;
+    const at = ahora();
+    const por = req.user.email || "Admin";
+    const m = await db.get(
+      `INSERT INTO wa_mensajes (user_id, conexion_id, contacto_id, direccion, tipo, texto, wamid, estado, por, created_at)
+       VALUES (?, ?, ?, 'out', 'text', ?, ?, 'enviado', ?, ?) RETURNING id`,
+      [req.user.id, ct.conexion_id, ct.id, texto, wamid || null, por, at]);
+    await db.run(`UPDATE wa_contactos SET ultimo_at = ?, ultimo_texto = ?, ultimo_de = 'agente' WHERE id = ?`, [at, texto.slice(0, 300), ct.id]);
+    res.json({ ok: true, id: m.id });
+  } catch (e) {
+    console.error("[whatbot] enviar:", e.message);
+    res.status(400).json({ error: e.message });
+  }
+});
+
+module.exports = { router, webhookVerificar, webhookRecibir, ensureTablas, procesarCambio, VERIFY_TOKEN };

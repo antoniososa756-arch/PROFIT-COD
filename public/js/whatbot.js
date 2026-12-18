@@ -20,7 +20,7 @@
     botones: ["PEDIDO CORRECTO"],
   };
 
-  const chats = [
+  const DEMO = [
     {
       id: 1, nombre: "Lucía Romero", tel: "+34 600 111 222", tienda: "AURA", etiqueta: "confirmación", noLeidos: 0,
       desde: t(12, 1), ultimaVez: t(20, 23), idioma: "Español", pais: "España", zona: "+01:00", email: "", estadoBot: "activo",
@@ -67,9 +67,76 @@
   ];
 
   // ---------------- Estado ----------------
-  const st = { activo: chats[0].id, busqueda: "", modo: "responder", filtro: "todos" };
+  let chats = DEMO;
+  const st = { activo: chats[0].id, busqueda: "", modo: "responder", filtro: "todos", real: false };
   const chatActivo = () => chats.find((c) => c.id === st.activo) || chats[0];
-  const ultimo = (c) => c.mensajes[c.mensajes.length - 1];
+  const ultimo = (c) => c.mensajes.length ? c.mensajes[c.mensajes.length - 1] : { de: c._ultDe || "cliente", texto: c._ultTexto || "", at: c._ultAt || c.desde };
+  const notasLocales = {}; // notas internas del modo real (aun no se guardan en el servidor)
+
+  // ---------------- Datos reales (API WhatBot) ----------------
+  const API = (typeof API_BASE !== "undefined" ? API_BASE : "") + "/api/whatbot";
+  const cab = () => ({ "Content-Type": "application/json", Authorization: "Bearer " + (typeof getActiveToken === "function" ? getActiveToken() : localStorage.getItem("token")) });
+  async function api(ruta, opts = {}) {
+    const r = await fetch(API + ruta, { ...opts, headers: cab() });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Error " + r.status);
+    return j;
+  }
+  const PAISES = { "34": "España", "351": "Portugal", "55": "Brasil", "52": "México", "57": "Colombia", "54": "Argentina", "58": "Venezuela", "1": "EE. UU.", "33": "Francia", "39": "Italia", "49": "Alemania", "44": "Reino Unido" };
+  const paisDe = (wa) => { for (const n of [3, 2, 1]) { const p = String(wa).slice(0, n); if (PAISES[p]) return PAISES[p]; } return "—"; };
+  const ventanaAbierta = (c) => c._ultEntrante && Date.now() - new Date(c._ultEntrante).getTime() < 24 * 3600 * 1000;
+
+  function contactoAChat(x, previo) {
+    return {
+      id: x.id, nombre: x.nombre || "+" + x.wa_id, tel: "+" + x.wa_id, tienda: x.nombre_negocio || x.numero_negocio || "WhatsApp",
+      etiqueta: "", noLeidos: x.no_leidos || 0, desde: x.created_at, ultimaVez: x.ultimo_entrante || x.ultimo_at || x.created_at,
+      idioma: "—", pais: paisDe(x.wa_id), zona: "—", email: "", estadoBot: previo?.estadoBot || "activo",
+      mensajes: previo?.mensajes || [], _ultTexto: x.ultimo_texto || "", _ultAt: x.ultimo_at || x.created_at,
+      _ultDe: x.ultimo_de || "cliente", _ultEntrante: x.ultimo_entrante, _cargado: previo?._cargado || false,
+    };
+  }
+  function mensajeAMsg(m) {
+    return { de: m.direccion === "in" ? "cliente" : "agente", texto: m.texto || "", at: m.created_at, por: m.por || "Admin", envio: m.estado, error: m.error };
+  }
+  async function cargarChats() {
+    const lista = await api("/chats");
+    const antes = Object.fromEntries(chats.map((c) => [c.id, c]));
+    chats = lista.map((x) => contactoAChat(x, st.real ? antes[x.id] : null));
+    if (!chats.find((c) => c.id === st.activo)) st.activo = chats[0]?.id;
+  }
+  async function cargarMensajes(c) {
+    if (!c) return;
+    const ms = await api("/chats/" + c.id + "/mensajes");
+    c.mensajes = ms.map(mensajeAMsg).concat(notasLocales[c.id] || []).sort((a, b) => new Date(a.at) - new Date(b.at));
+    c._cargado = true;
+    c.noLeidos = 0;
+  }
+  // Repinta solo la lista y los mensajes (no el cuadro de escribir, para no borrar lo que se teclea)
+  function refrescarSuave() {
+    if (!raiz || !document.body.contains(raiz)) return;
+    raiz.querySelector(".wb-items").innerHTML = htmlLista();
+    const c = chatActivo();
+    const m = raiz.querySelector("#wb-msgs");
+    if (c && m) {
+      const abajo = m.scrollHeight - m.scrollTop - m.clientHeight < 60;
+      m.innerHTML = htmlMensajes(c);
+      if (abajo) m.scrollTop = m.scrollHeight;
+    }
+  }
+  let sondeo = null;
+  function arrancarSondeo() {
+    clearInterval(sondeo);
+    sondeo = setInterval(async () => {
+      if (!raiz || !document.body.contains(raiz)) { clearInterval(sondeo); return; }
+      if (document.hidden) return;
+      try {
+        await cargarChats();
+        const c = chatActivo();
+        if (c) await cargarMensajes(c);
+        refrescarSuave();
+      } catch {}
+    }, 5000);
+  }
 
   // ---------------- Estilos (una sola vez) ----------------
   function estilos() {
@@ -238,9 +305,10 @@
       const extra = m.tipo === "nota" ? " nota" : "";
       const cita = m.cita ? `<div class="wb-cita"><b>${esc(c.nombre)}</b>${esc(m.cita)}</div>` : "";
       const botones = m.botones?.length ? `<div class="wb-botones">${m.botones.map((b) => `<span>${esc(b)}</span>`).join("")}</div>` : "";
+      const TICK = { enviado: '<span style="color:#9ca3af">✓</span>', sent: '<span style="color:#9ca3af">✓</span>', delivered: '<span style="color:#9ca3af">✓✓</span>', read: '<span class="vist">✓✓</span>', failed: '<span style="color:#dc2626" title="' + esc(m.error || "") + '">⚠️ No entregado</span>' };
       const pie = lado === "in"
         ? `<span>${hora(m.at)}</span>`
-        : `<span>${hora(m.at)} · ${esc(m.tipo === "nota" ? "Nota interna de " + (m.por || "Admin") : m.por || "Admin")}</span>${m.tipo === "nota" ? "" : `<span class="vist">✓✓</span>`}`;
+        : `<span>${hora(m.at)} · ${esc(m.tipo === "nota" ? "Nota interna de " + (m.por || "Admin") : m.por || "Admin")}</span>${m.tipo === "nota" ? "" : (m.envio ? (TICK[m.envio] || "") : `<span class="vist">✓✓</span>`)}`;
       html += `<div class="wb-msg ${lado}${extra}"><div class="wb-burbuja">${cita}${formato(m.texto)}${botones}</div><div class="wb-pie">${pie}</div></div>`;
     }
     return html;
@@ -312,7 +380,7 @@
           <div class="wb-dato"><span>Email</span><b>${c.email ? esc(c.email) : "Sin email"}</b></div>
           <div class="wb-dato"><span>Última vez</span><b>${fecha(c.ultimaVez)}</b></div>
           <div class="wb-dato"><span>Bot</span><b>${pausado ? "En pausa" : "Activo"}</b></div>
-          <div class="wb-dato"><span>Ventana 24 h</span><b class="wb-verde">Abierta</b></div>
+          <div class="wb-dato"><span>Ventana 24 h</span>${!st.real || ventanaAbierta(c) ? '<b class="wb-verde">Abierta</b>' : '<b style="color:#dc2626">Cerrada · solo templates</b>'}</div>
           <div class="wb-dato"><span>Etiqueta</span><b>${c.etiqueta ? esc(c.etiqueta) : "—"}</b></div>
         </div>
       </div>
@@ -320,7 +388,7 @@
         <h4>Automatizaciones</h4>
         <div class="wb-datos"><div style="font-size:12px;color:#6b7280">Aquí verás los flujos activos de este cliente (confirmación, envío, incidencias…).</div></div>
       </div>
-      <div class="wb-aviso-demo">⚠️ Conversaciones de <b>ejemplo</b>. Cuando conectemos tu número de WhatsApp aparecerán los chats reales.</div>`;
+      ${st.real ? "" : `<div class="wb-aviso-demo">⚠️ Conversaciones de <b>ejemplo</b>. Cuando conectes tu número en <b>Integraciones</b> aparecerán los chats reales.</div>`}`;
   }
 
   // ---------------- Render y eventos ----------------
@@ -337,12 +405,29 @@
     if (m) m.scrollTop = m.scrollHeight;
   }
 
-  function enviar() {
+  async function enviar() {
     const ta = raiz.querySelector("#wb-texto");
     const txt = (ta?.value || "").trim();
     if (!txt) return;
     const c = chatActivo();
-    c.mensajes.push({ de: "agente", tipo: st.modo === "nota" ? "nota" : undefined, texto: txt, at: new Date().toISOString(), por: currentUserNombre() });
+    if (!c) return;
+    if (st.real && st.modo !== "nota") {
+      const btn = raiz.querySelector("#wb-enviar");
+      if (btn) btn.disabled = true;
+      try {
+        await api("/chats/" + c.id + "/enviar", { method: "POST", body: JSON.stringify({ texto: txt }) });
+        ta.value = "";
+        await cargarMensajes(c);
+        await cargarChats();
+        refrescarSuave();
+      } catch (e) {
+        if (typeof showToast === "function") showToast("No se pudo enviar", e.message, "#dc2626"); else alert(e.message);
+      } finally { if (btn) btn.disabled = false; ta.focus(); }
+      return;
+    }
+    if (st.real) (notasLocales[c.id] = notasLocales[c.id] || []).push({ de: "agente", tipo: "nota", texto: txt, at: new Date().toISOString(), por: currentUserNombre() });
+    else c.mensajes.push({ de: "agente", tipo: st.modo === "nota" ? "nota" : undefined, texto: txt, at: new Date().toISOString(), por: currentUserNombre() });
+    if (st.real) c.mensajes.push(notasLocales[c.id][notasLocales[c.id].length - 1]);
     pintar();
     raiz.querySelector("#wb-texto")?.focus();
   }
@@ -386,6 +471,7 @@
         st.activo = Number(item.dataset.chat);
         chatActivo().noLeidos = 0;
         pintar();
+        if (st.real) cargarMensajes(chatActivo()).then(() => pintar()).catch(() => {});
         return;
       }
       const f = e.target.closest("[data-filtro]");
@@ -405,7 +491,11 @@
         return;
       }
       if (e.target.closest("#wb-enviar")) { enviar(); return; }
-      if (e.target.closest("#wb-refrescar")) { pintar(); return; }
+      if (e.target.closest("#wb-refrescar")) {
+        if (st.real) cargarChats().then(() => cargarMensajes(chatActivo())).then(() => pintar()).catch(() => {});
+        else pintar();
+        return;
+      }
       const acc = e.target.closest("[data-accion]");
       if (acc) {
         const c = chatActivo();
@@ -428,6 +518,16 @@
     });
 
     pintar();
+    api("/conexiones").then(async (cons) => {
+      if (!cons.length) return; // sin numero conectado: se quedan los chats de ejemplo
+      st.real = true;
+      chats = [];
+      st.activo = null;
+      await cargarChats();
+      if (chatActivo()) await cargarMensajes(chatActivo());
+      pintar();
+      arrancarSondeo();
+    }).catch(() => {});
   };
 })();
 
@@ -440,10 +540,85 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const WA = '<svg viewBox="0 0 32 32"><path fill="currentColor" d="M16 3C8.8 3 3 8.7 3 15.8c0 2.5.7 4.9 2 6.9L3 29l6.5-2c2 1.1 4.2 1.6 6.5 1.6 7.2 0 13-5.7 13-12.8S23.2 3 16 3zm0 23.4c-2.1 0-4.1-.6-5.8-1.6l-.4-.2-3.9 1.2 1.2-3.7-.3-.4c-1.2-1.8-1.8-3.8-1.8-5.9C5 9.9 9.9 5.2 16 5.2S27 9.9 27 15.8s-4.9 10.6-11 10.6zm6-7.9c-.3-.2-2-1-2.3-1.1-.3-.1-.5-.2-.8.2-.2.3-.9 1.1-1.1 1.3-.2.2-.4.2-.7.1-.3-.2-1.4-.5-2.7-1.7-1-.9-1.7-2-1.9-2.3-.2-.3 0-.5.1-.7l.5-.6c.2-.2.2-.3.3-.6.1-.2 0-.4 0-.6l-1.1-2.5c-.3-.7-.6-.6-.8-.6h-.7c-.2 0-.6.1-.9.4-.3.3-1.2 1.1-1.2 2.8s1.2 3.2 1.4 3.5c.2.2 2.4 3.7 5.8 5.1.8.4 1.4.6 1.9.7.8.3 1.5.2 2.1.1.6-.1 2-.8 2.2-1.6.3-.8.3-1.4.2-1.6-.1-.1-.3-.2-.6-.4z"/></svg>';
 
-  // Numeros conectados (de momento ejemplo; vendran del servidor)
-  const numeros = [
-    { id: 1, nombre: "AURA Atención al cliente", numero: "+34 600 000 000", conectado: "2026-12-18T12:33:00", estado: "activo", nombreVerif: "En revisión", calidad: "Alta", ejemplo: true },
-  ];
+  // Numeros conectados (servidor)
+  let numeros = [];
+  const API = (typeof API_BASE !== "undefined" ? API_BASE : "") + "/api/whatbot";
+  const cab = () => ({ "Content-Type": "application/json", Authorization: "Bearer " + (typeof getActiveToken === "function" ? getActiveToken() : localStorage.getItem("token")) });
+  async function api(ruta, opts = {}) {
+    const r = await fetch(API + ruta, { ...opts, headers: cab() });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Error " + r.status);
+    return j;
+  }
+  const CALIDAD = { GREEN: "Alta", YELLOW: "Media", RED: "Baja", UNKNOWN: "Sin datos" };
+  const NOMBRE_ESTADO = { APPROVED: "Aprobado", AVAILABLE_WITHOUT_REVIEW: "Disponible", PENDING_REVIEW: "En revisión", DECLINED: "Rechazado", EXPIRED: "Caducado", NONE: "—" };
+  const aFila = (n) => ({ id: n.id, nombre: n.nombre || "WhatsApp Business", numero: n.numero || "—", conectado: n.created_at, estado: n.estado,
+    nombreVerif: NOMBRE_ESTADO[n.nombre_estado] || n.nombre_estado || "—", calidad: CALIDAD[n.calidad] || n.calidad || "Sin datos",
+    coexistencia: n.coexistencia, error: n.last_error });
+
+  // ---------- Registro insertado de Meta (Embedded Signup) ----------
+  let cfg = null;
+  function cargarSdk(appId, version) {
+    return new Promise((ok, ko) => {
+      if (window.FB) { try { window.FB.init({ appId, autoLogAppEvents: true, xfbml: false, version }); } catch {} return ok(); }
+      window.fbAsyncInit = () => { window.FB.init({ appId, autoLogAppEvents: true, xfbml: false, version }); ok(); };
+      const s = document.createElement("script");
+      s.src = "https://connect.facebook.net/es_ES/sdk.js";
+      s.async = true; s.defer = true; s.crossOrigin = "anonymous";
+      s.onerror = () => ko(new Error("No se pudo cargar Facebook (¿bloqueador de anuncios?)"));
+      document.body.appendChild(s);
+    });
+  }
+  let sesion = null; // datos que manda la ventana de Meta (waba_id, phone_number_id)
+  window.addEventListener("message", (ev) => {
+    let host = "";
+    try { host = new URL(ev.origin).hostname; } catch { return; }
+    if (!/(^|\.)facebook\.com$/.test(host)) return;
+    let d; try { d = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data; } catch { return; }
+    if (!d || d.type !== "WA_EMBEDDED_SIGNUP") return;
+    if (/^FINISH/.test(d.event || "")) sesion = { ...(d.data || {}), evento: d.event };
+    else if (d.event === "CANCEL") sesion = { cancelado: true, paso: d.data?.current_step, error: d.data?.error_message };
+    else if (d.event === "ERROR") sesion = { cancelado: true, error: d.data?.error_message };
+  });
+  async function conectarWhatsApp(box, coexistencia) {
+    try {
+      cfg = cfg || await api("/config");
+      if (!cfg.configurado) throw new Error("Faltan META_APP_ID / META_APP_SECRET en el servidor");
+      await cargarSdk(cfg.app_id, cfg.version);
+    } catch (e) { return aviso("No se pudo abrir Meta", e.message, true); }
+    sesion = null;
+    window.FB.login((resp) => {
+      const code = resp && resp.authResponse && resp.authResponse.code;
+      if (!code) return aviso("Conexión cancelada", "No se completó el registro en la ventana de Meta.", true);
+      // La ventana manda los identificadores por postMessage; puede llegar un poco despues del code
+      let intentos = 0;
+      const esperar = async () => {
+        if (!sesion && intentos++ < 20) return setTimeout(esperar, 500);
+        if (!sesion || sesion.cancelado) return aviso("Conexión incompleta", (sesion && sesion.error) || "Meta no devolvió el número elegido. Vuelve a intentarlo.", true);
+        if (!sesion.phone_number_id) return aviso("Falta el número", "Se creó la cuenta de WhatsApp pero no se eligió un número. Vuelve a conectar y añade el número.", true);
+        aviso("Conectando…", "Registrando el número en WhatsApp, un momento.");
+        try {
+          const r = await api("/conectar", { method: "POST", body: JSON.stringify({
+            code, waba_id: sesion.waba_id, phone_number_id: sesion.phone_number_id,
+            coexistencia: coexistencia || sesion.evento === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING" }) });
+          aviso("✅ WhatsApp conectado", r.aviso ? "Conectado, con un aviso: " + r.aviso : "Tu número ya está listo en WhatBot.");
+          await refrescar(box);
+        } catch (e) { aviso("No se pudo conectar", e.message, true); }
+      };
+      esperar();
+    }, {
+      config_id: cfg.config_id,
+      response_type: "code",
+      override_default_response_type: true,
+      extras: { setup: {}, featureType: coexistencia ? "whatsapp_business_app_onboarding" : "", sessionInfoVersion: "3" },
+    });
+  }
+  async function refrescar(box) {
+    try { numeros = (await api("/conexiones")).map(aFila); }
+    catch (e) { numeros = []; }
+    const t = box.querySelector("#wbi-tabla"); if (t) t.innerHTML = htmlNumeros();
+    const s = box.querySelector(".wbi-sec-tit span"); if (s) s.textContent = numeros.length;
+  }
 
   function estilos() {
     if (document.getElementById("wb-int-css")) return;
@@ -519,18 +694,18 @@
       <div class="wbi-fila cab"><div>Negocio</div><div>Estado</div><div>Número</div><div>Conectado</div><div style="text-align:right">Acciones</div></div>
       ${numeros.map((n) => `
         <div class="wbi-fila">
-          <div class="wbi-neg"><div class="ico">${WA}</div><div style="min-width:0"><b>${esc(n.nombre)}${n.ejemplo ? '<span class="wbi-ej">EJEMPLO</span>' : ""}</b><small>WhatsApp Business · Cloud API</small></div></div>
+          <div class="wbi-neg"><div class="ico">${WA}</div><div style="min-width:0"><b>${esc(n.nombre)}</b><small>WhatsApp Business · ${n.coexistencia ? "App + API" : "Cloud API"}</small>${n.error ? `<small style="color:#dc2626">⚠️ ${esc(n.error)}</small>` : ""}</div></div>
           <div class="wbi-est ${n.estado === "activo" ? "" : "off"}"><span class="p">${n.estado === "activo" ? "Activo" : "Desconectado"}</span><small>Nombre: ${esc(n.nombreVerif)}</small></div>
           <div class="wbi-num">${esc(n.numero)}<small>Calidad: ${esc(n.calidad)}</small></div>
           <div class="wbi-fecha">${fechaLarga(n.conectado)}</div>
           <div class="wbi-acc">
-            <button class="wbi-a ges" data-gestionar="${n.id}">⚙️ Gestionar</button>
+            <button class="wbi-a ges" data-gestionar="${n.id}">↻ Actualizar</button>
             <button class="wbi-a des" data-desconectar="${n.id}">✕ Desconectar</button>
           </div>
         </div>`).join("")}`;
   }
 
-  const aviso = (t, m) => (typeof showToast === "function" ? showToast(t, m, "#0ea5e9") : alert(m));
+  const aviso = (t, m, error) => (typeof showToast === "function" ? showToast(t, m, error ? "#dc2626" : "#0ea5e9") : alert(m));
 
   window.wbRenderIntegraciones = function (box) {
     estilos();
@@ -559,31 +734,34 @@
             <div class="wbi-seguro">🛡️ Conexión segura con Meta</div>
             <button class="wbi-btn" id="wbi-conectar">${WA}<span>Conectar WhatsApp →</span></button>
             <div class="wbi-nota">Se abrirá una ventana de Facebook para elegir tu portfolio y tu número de WhatsApp Business.</div>
+            <button id="wbi-coex" style="border:none;background:none;color:#0284c7;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;text-decoration:underline">¿Ese número ya lo usas en la app WhatsApp Business? Conéctalo aquí</button>
           </div>
         </div>
 
         <div>
           <div class="wbi-sec-tit" style="margin-bottom:10px">Números conectados <span>${numeros.length}</span></div>
-          <div class="wbi-tabla" id="wbi-tabla">${htmlNumeros()}</div>
+          <div class="wbi-tabla" id="wbi-tabla"><div class="wbi-vacio">Cargando…</div></div>
         </div>
       </div>`;
+    refrescar(box);
 
     box.querySelector(".wbi").addEventListener("click", (e) => {
-      if (e.target.closest("#wbi-conectar")) {
-        aviso("Próximamente", "La conexión con WhatsApp se activará cuando Meta habilite WhatsApp en la app ProfitCOD.");
-        return;
-      }
+      if (e.target.closest("#wbi-conectar")) { conectarWhatsApp(box, false); return; }
+      if (e.target.closest("#wbi-coex")) { conectarWhatsApp(box, true); return; }
       const des = e.target.closest("[data-desconectar]");
       if (des) {
-        const i = numeros.findIndex((n) => n.id === Number(des.dataset.desconectar));
-        if (i >= 0 && confirm("¿Desconectar este número de WhatsApp?")) {
-          numeros.splice(i, 1);
-          box.querySelector("#wbi-tabla").innerHTML = htmlNumeros();
-          box.querySelector(".wbi-sec-tit span").textContent = numeros.length;
-        }
+        if (!confirm("¿Desconectar este número de WhatsApp? Se borrarán también sus chats en ProfitCOD.")) return;
+        api("/conexiones/" + des.dataset.desconectar, { method: "DELETE" })
+          .then(() => { aviso("Desconectado", "El número ya no está conectado a WhatBot."); return refrescar(box); })
+          .catch((er) => aviso("No se pudo desconectar", er.message, true));
         return;
       }
-      if (e.target.closest("[data-gestionar]")) aviso("Próximamente", "Aquí podrás ver el perfil, las plantillas y el estado del número.");
+      const ges = e.target.closest("[data-gestionar]");
+      if (ges) {
+        api("/conexiones/" + ges.dataset.gestionar + "/actualizar", { method: "POST" })
+          .then(() => refrescar(box)).then(() => aviso("Actualizado", "Datos del número actualizados desde Meta."))
+          .catch((er) => aviso("No se pudo actualizar", er.message, true));
+      }
     });
   };
 })();

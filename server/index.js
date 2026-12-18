@@ -88,7 +88,8 @@ app.use(require("compression")({
 app.use(cors());
 // 12mb para admitir facturas/comprobantes subidos como base64 en Contabilidad
 // (un PDF de ~8MB en bruto pesa ~33% más ya codificado).
-app.use(express.json({ limit: "12mb" }));
+// El webhook de WhatsApp necesita el cuerpo original para comprobar la firma de Meta
+app.use(express.json({ limit: "12mb", verify: (req, res, buf) => { if (req.originalUrl.startsWith("/api/whatsapp/webhook")) req.rawBody = buf; } }));
 
 // Inyección global de DB
 app.use((req, res, next) => {
@@ -127,6 +128,10 @@ app.use("/api/tracking",     auth, planCheck, require("./routes/tracking.routes"
 app.get("/api/meta-oauth/callback", (req, res) => require("./meta-ads").oauthCallback(req, res));
 app.get("/api/meta-oauth/start", (req, res) => require("./meta-ads").oauthStart(req, res));
 app.use("/api/ads",          auth, planCheck, require("./routes/ads.routes"));
+// WhatBot: webhook de WhatsApp (lo llama Meta, sin Authorization; va firmado) y API del panel
+app.get("/api/whatsapp/webhook", (req, res) => require("./whatbot").webhookVerificar(req, res));
+app.post("/api/whatsapp/webhook", (req, res) => require("./whatbot").webhookRecibir(req, res));
+app.use("/api/whatbot",      auth, require("./whatbot").router);
 app.use("/api/gastos-fijos", auth, planCheck, require("./routes/gastos-fijos.routes"));
 app.use("/api/impuestos",    auth, planCheck, require("./routes/impuestos.routes"));
 app.use("/api/gastos-varios",auth, planCheck, require("./routes/gastos-varios.routes"));
