@@ -65,15 +65,36 @@ function traducirError(e) {
 }
 
 // Cuentas publicitarias que ve un token (para elegir en el formulario)
+// Con token de persona: me/adaccounts. Con token de usuario del sistema
+// (Inicio de sesión para empresas, no caduca): me/assigned_ad_accounts o las
+// cuentas del negocio del cliente. Se prueba en ese orden hasta que alguna
+// devuelva cuentas.
 async function cuentasDelToken(token) {
-  const out = [];
-  let j = await graph("me/adaccounts", token, { fields: "name,account_id,currency,account_status", limit: "200" });
-  for (let i = 0; i < 10; i++) {
-    for (const a of j.data || []) out.push({ id: `act_${a.account_id}`, nombre: a.name, moneda: a.currency, activa: a.account_status === 1 });
-    if (!j.paging?.next) break;
-    j = await graphUrl(j.paging.next);
+  const campos = { fields: "name,account_id,currency,account_status", limit: "200" };
+  const leer = async (path) => {
+    const out = [];
+    let j = await graph(path, token, campos);
+    for (let i = 0; i < 10; i++) {
+      for (const a of j.data || []) out.push({ id: `act_${a.account_id}`, nombre: a.name, moneda: a.currency, activa: a.account_status === 1 });
+      if (!j.paging?.next) break;
+      j = await graphUrl(j.paging.next);
+    }
+    return out;
+  };
+  let primerError = null;
+  const rutas = ["me/adaccounts", "me/assigned_ad_accounts"];
+  try {
+    const me = await graph("me", token, { fields: "client_business_id" });
+    if (me.client_business_id) rutas.push(`${me.client_business_id}/owned_ad_accounts`, `${me.client_business_id}/client_ad_accounts`);
+  } catch {}
+  for (const r of rutas) {
+    try {
+      const out = await leer(r);
+      if (out.length) return out;
+    } catch (e) { if (!primerError) primerError = e; }
   }
-  return out;
+  if (primerError && primerError.meta?.code === 190) throw primerError;
+  return [];
 }
 
 async function infoCuenta(token, cuenta) {
@@ -202,7 +223,12 @@ function oauthUrl(userId) {
   u.searchParams.set("client_id", process.env.META_APP_ID);
   u.searchParams.set("redirect_uri", REDIRECT);
   u.searchParams.set("state", state);
-  if (process.env.META_LOGIN_CONFIG_ID) u.searchParams.set("config_id", process.env.META_LOGIN_CONFIG_ID);
+  if (process.env.META_LOGIN_CONFIG_ID) {
+    // Inicio de sesión con Facebook para empresas: config_id sustituye a scope
+    u.searchParams.set("config_id", process.env.META_LOGIN_CONFIG_ID);
+    u.searchParams.set("response_type", "code");
+    u.searchParams.set("override_default_response_type", "true");
+  }
   else u.searchParams.set("scope", "ads_read");
   return u.toString();
 }
@@ -227,13 +253,19 @@ async function oauthCallback(req, res) {
     const corto = await graph("oauth/access_token", "", {
       client_id: process.env.META_APP_ID, client_secret: process.env.META_APP_SECRET,
       redirect_uri: REDIRECT, code: String(req.query.code || ""),
-    }).catch(e => { throw e; });
-    const largo = await graph("oauth/access_token", "", {
-      grant_type: "fb_exchange_token", client_id: process.env.META_APP_ID,
-      client_secret: process.env.META_APP_SECRET, fb_exchange_token: corto.access_token,
     });
-    const token = largo.access_token || corto.access_token;
-    const expira = largo.expires_in ? new Date(Date.now() + largo.expires_in * 1000).toISOString() : null;
+    // Inicio de sesión para empresas (META_LOGIN_CONFIG_ID, token de usuario
+    // del sistema): el código ya da un token que no caduca, no se canjea.
+    // Inicio de sesión normal: se canjea por uno de ~60 días.
+    let token = corto.access_token, expira = corto.expires_in ? new Date(Date.now() + corto.expires_in * 1000).toISOString() : null;
+    if (!process.env.META_LOGIN_CONFIG_ID) {
+      const largo = await graph("oauth/access_token", "", {
+        grant_type: "fb_exchange_token", client_id: process.env.META_APP_ID,
+        client_secret: process.env.META_APP_SECRET, fb_exchange_token: corto.access_token,
+      });
+      token = largo.access_token || token;
+      expira = largo.expires_in ? new Date(Date.now() + largo.expires_in * 1000).toISOString() : null;
+    }
     let nombre = null;
     try { nombre = (await graph("me", token, { fields: "name" })).name || null; } catch {}
     await ensureTablaOauth();
@@ -254,7 +286,7 @@ async function oauthCallback(req, res) {
 async function estadoOauth(userId) {
   await ensureTablaOauth();
   const r = await db.get("SELECT expira, fb_nombre, updated_at FROM meta_ads_oauth WHERE user_id = ?", [userId]);
-  return { configurado: oauthConfigurado(), conectado: !!r, nombre: r?.fb_nombre || null, expira: r?.expira || null };
+  return { configurado: oauthConfigurado(), conectado: !!r, nombre: r?.fb_nombre || null, expira: r?.expira || null, actualizado: r?.updated_at || null };
 }
 async function tokenFacebook(userId) {
   await ensureTablaOauth();

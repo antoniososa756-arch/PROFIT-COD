@@ -12435,7 +12435,7 @@ async function abrirMetaAuto() {
         const dias = exp ? Math.round((exp - Date.now()) / 86400000) : null;
         box.innerHTML = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <span style="color:#16a34a;font-weight:600;">✅ Conectado${est.nombre ? " como " + escapeHtml(est.nombre) : ""}</span>
-          ${dias != null ? `<span style="color:${dias <= 7 ? "#dc2626" : "var(--muted)"};">· caduca en ${Math.max(0, dias)} días</span>` : ""}
+          ${dias != null ? `<span style="color:${dias <= 7 ? "#dc2626" : "var(--muted)"};">· caduca en ${Math.max(0, dias)} días</span>` : `<span style="color:var(--muted);">· sin caducidad</span>`}
           <button id="ma-fb-btn" style="padding:5px 10px;border:1px solid var(--border);border-radius:7px;background:var(--card);color:var(--text);cursor:pointer;font-size:12px;font-family:inherit;">Reconectar</button></div>`;
       } else {
         box.innerHTML = btn("f &nbsp;Conectar con Facebook");
@@ -12444,11 +12444,11 @@ async function abrirMetaAuto() {
         const w = window.open(est.url, "meta-oauth", "width=620,height=720");
         if (!w) return msg("Tu navegador ha bloqueado la ventana emergente. Permite las ventanas de profitcod.com y vuelve a pulsar.");
         clearInterval(pollFb);
-        const antes = est.expira;
+        const antes = est.actualizado;
         pollFb = setInterval(async () => {
           if (!document.body.contains(ov)) return clearInterval(pollFb);
           const e2 = await fetch(`${API_BASE}/api/ads/meta/oauth`, { headers: h }).then(r => r.json()).catch(() => null);
-          if (e2?.conectado && e2.expira !== antes) { clearInterval(pollFb); msg("✅ Facebook conectado.", true); await pintarFb(); cargarCuentasFb(); pintarLista(); }
+          if (e2?.conectado && e2.actualizado !== antes) { clearInterval(pollFb); msg("✅ Facebook conectado.", true); await pintarFb(); cargarCuentasFb(); pintarLista(); }
           else if (w.closed) { clearInterval(pollFb); }
         }, 2000);
       };
