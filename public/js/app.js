@@ -5814,20 +5814,8 @@ if (id === "gastos-ads") {
     `;
   }
 
-  // Cargar tiendas
-  fetch(`${API_BASE}/api/shopify/stores?all=true`, {
-    headers: { Authorization: "Bearer " + getActiveToken() }
-  }).then(r=>r.json()).then(stores => {
-    const sel = document.getElementById("ads-shop-sel");
-    if (!sel || !Array.isArray(stores)) return;
-    sel.innerHTML = stores.map(s =>
-      `<option value="${s.domain}">${escapeHtml(shopLabel(s))}</option>`
-    ).join("");
-    document.getElementById("ads-shop-sel")?.addEventListener("change", loadAdsTable);
-    document.getElementById("ads-month-sel")?.addEventListener("change", loadAdsTable);
-    document.getElementById("ads-year-sel")?.addEventListener("change", loadAdsTable);
-    loadAdsTable();
-  }).catch(()=>{});
+  // Cargar tiendas (activas + inactivas con pedidos o gasto en el mes elegido)
+  iniciarSelectorTiendasAds();
 
   closeAllDrops();
   closeSearchDrop();
@@ -7585,17 +7573,7 @@ function switchFacturasTab(key) {
               </div>
       <div id="ads-table-wrap" style="overflow-x:auto;"></div>
     `;
-    fetch(`${API_BASE}/api/shopify/stores?all=true`, {
-      headers: { Authorization: "Bearer " + getActiveToken() }
-    }).then(r=>r.json()).then(stores => {
-      const sel = document.getElementById("ads-shop-sel");
-      if (!sel || !Array.isArray(stores)) return;
-      sel.innerHTML = stores.map(s=>`<option value="${s.domain}">${escapeHtml(s.shop_name||s.domain)}</option>`).join("");
-      document.getElementById("ads-shop-sel")?.addEventListener("change", loadAdsTable);
-      document.getElementById("ads-month-sel")?.addEventListener("change", loadAdsTable);
-      document.getElementById("ads-year-sel")?.addEventListener("change", loadAdsTable);
-      loadAdsTable();
-    }).catch(()=>{});
+    iniciarSelectorTiendasAds();
     return;
   }
 
@@ -12517,6 +12495,40 @@ async function abrirMetaAuto() {
   };
 }
 window.abrirMetaAuto = abrirMetaAuto;
+
+// Selector de tienda de Gastos Ads: las activas siempre; las desactivadas
+// solo si en el mes elegido tienen pedidos o gasto apuntado (servidor, ?mes=).
+// Al cambiar de mes/año se recalcula la lista, manteniendo la tienda elegida
+// si sigue en ella.
+async function cargarTiendasAds() {
+  const sel = document.getElementById("ads-shop-sel");
+  const m = document.getElementById("ads-month-sel")?.value;
+  const y = document.getElementById("ads-year-sel")?.value;
+  if (!sel || !m || !y) return;
+  const mes = `${y}-${String(m).padStart(2, "0")}`;
+  const previo = sel.value;
+  let stores = null;
+  try {
+    stores = await fetch(`${API_BASE}/api/shopify/stores?all=true&mes=${mes}`, { headers: { Authorization: "Bearer " + getActiveToken() } }).then(r => r.json());
+  } catch {}
+  if (!Array.isArray(stores)) return;
+  // Una tienda reconectada puede salir dos veces (mismo dominio): una sola, la activa si la hay
+  const porDominio = new Map();
+  for (const st of stores) { const ya = porDominio.get(st.domain); if (!ya || (ya.status !== "active" && st.status === "active")) porDominio.set(st.domain, st); }
+  stores = [...porDominio.values()];
+  sel.innerHTML = stores.length
+    ? stores.map(s => `<option value="${escapeHtml(s.domain)}">${escapeHtml(shopLabel(s))}</option>`).join("")
+    : `<option value="">Sin tiendas este mes</option>`;
+  if (previo && stores.some(s => s.domain === previo)) sel.value = previo;
+  if (!stores.length) { const w = document.getElementById("ads-table-wrap"); if (w) w.innerHTML = ""; }
+}
+function iniciarSelectorTiendasAds() {
+  cargarTiendasAds().then(loadAdsTable);
+  document.getElementById("ads-shop-sel")?.addEventListener("change", loadAdsTable);
+  const alCambiarMes = () => cargarTiendasAds().then(loadAdsTable);
+  document.getElementById("ads-month-sel")?.addEventListener("change", alCambiarMes);
+  document.getElementById("ads-year-sel")?.addEventListener("change", alCambiarMes);
+}
 
 async function loadAdsTable() {
   const shop  = document.getElementById("ads-shop-sel")?.value;

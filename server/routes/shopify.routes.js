@@ -336,6 +336,27 @@ router.get("/diagnostico/:id", auth, async (req, res) => {
 router.get("/stores", auth, async (req, res) => {
   const userId = req.user.id;
   const showAll = req.query.all === 'true';
+  // ?mes=YYYY-MM (Gastos Ads): activas + desactivadas que ese mes tienen
+  // pedidos (hora de Madrid) o gasto de ads apuntado; nunca las borradas.
+  const mes = String(req.query.mes || "");
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) {
+    const [y, m] = mes.split("-").map(Number);
+    const desde = `${mes}-01`;
+    const hasta = `${mes}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+    try {
+      const rows = await db.all(
+        `SELECT id, shop_domain AS domain, shop_name, status, last_sync, created_at, notification_color FROM shops WHERE user_id = $1
+           AND (status = 'active' OR (status <> 'deleted' AND (
+             EXISTS (SELECT 1 FROM orders o WHERE o.shop_id IN (SELECT s2.id FROM shops s2 WHERE s2.shop_domain = shops.shop_domain)
+                       AND (o.created_at::timestamptz AT TIME ZONE 'Europe/Madrid')::date BETWEEN $2::date AND $3::date)
+             OR EXISTS (SELECT 1 FROM ads a WHERE a.user_id = shops.user_id AND a.shop_domain = shops.shop_domain
+                       AND a.date >= $2::text AND a.date <= $3::text AND COALESCE(a.meta, 0) + COALESCE(a.tiktok, 0) > 0))))
+           ORDER BY created_at DESC`,
+        [userId, desde, hasta]
+      );
+      return res.json(rows || []);
+    } catch (e) { return res.status(500).json({ error: "Error obteniendo tiendas" }); }
+  }
   try {
     const rows = await db.all(
       `SELECT id, shop_domain AS domain, shop_name, status, last_sync, created_at, notification_color FROM shops WHERE user_id = $1 ${showAll ? '' : "AND status = 'active'"} ORDER BY created_at DESC`,
