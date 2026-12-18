@@ -275,7 +275,7 @@
     const q = st.busqueda.trim().toLowerCase();
     const lista = chats
       .filter((c) => !q || (c.nombre + " " + c.tel + " " + c.mensajes.map((m) => m.texto).join(" ")).toLowerCase().includes(q))
-      .filter((c) => st.filtro === "todos" || (st.filtro === "noleidos" ? c.noLeidos > 0 : c.estadoBot === "pausado"))
+      .filter((c) => st.filtro !== "noleidos" || c.noLeidos > 0)
       .sort((a, b) => new Date(ultimo(b).at) - new Date(ultimo(a).at));
     if (st.cargando) return `<div class="wb-vacio">Cargando chats…</div>`;
     if (st.sinNumero) return `<div class="wb-vacio">No tienes ningún número de WhatsApp conectado.</div>`;
@@ -525,7 +525,6 @@
             <div class="wb-filtros">
               <button class="wb-filtro ${st.filtro === "todos" ? "activo" : ""}" data-filtro="todos">Todos</button>
               <button class="wb-filtro ${st.filtro === "noleidos" ? "activo" : ""}" data-filtro="noleidos">No leídos</button>
-              <button class="wb-filtro ${st.filtro === "pausados" ? "activo" : ""}" data-filtro="pausados">Bot en pausa</button>
             </div>
           </div>
           <div class="wb-items"></div>
