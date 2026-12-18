@@ -45,17 +45,32 @@ const meta = require("../meta-ads");
 // Conexiones de la cuenta (sin el token)
 router.get("/meta/conexiones", auth, async (req, res) => {
   try {
-    await meta.ensureTabla();
+    await meta.ensureTablaOauth();
     const rows = await db.all(
-      `SELECT id, ad_account_id, nombre, moneda, shop_domain, filtro_campana, last_sync, last_error
+      `SELECT id, ad_account_id, nombre, moneda, shop_domain, filtro_campana, last_sync, last_error, origen
        FROM meta_ads_cuentas WHERE user_id = ? ORDER BY shop_domain, id`, [req.user.id]);
     res.json(rows || []);
   } catch (e) { res.status(500).json({ error: "Error BD" }); }
 });
 
-// Cuentas publicitarias que ve un código de acceso
+// Token a usar: el de "Conectar con Facebook" (facebook: true) o uno pegado
+async function tokenDe(req) {
+  if (req.body?.facebook) return (await meta.tokenFacebook(req.user.id)) || "";
+  return String(req.body?.token || "").trim();
+}
+
+// Estado de "Conectar con Facebook" + enlace para conectar/reconectar
+router.get("/meta/oauth", auth, async (req, res) => {
+  try {
+    const est = await meta.estadoOauth(req.user.id);
+    if (est.configurado) est.url = meta.oauthUrl(req.user.id);
+    res.json(est);
+  } catch (e) { res.status(500).json({ error: "Error" }); }
+});
+
+// Cuentas publicitarias que ve un código de acceso (o la cuenta de Facebook conectada)
 router.post("/meta/cuentas", auth, async (req, res) => {
-  const token = String(req.body?.token || "").trim();
+  const token = await tokenDe(req);
   if (token.length < 20) return res.status(400).json({ error: "Pega el código de acceso de Meta" });
   try { res.json(await meta.cuentasDelToken(token)); }
   catch (e) { res.status(400).json({ error: e.message }); }
@@ -63,7 +78,8 @@ router.post("/meta/cuentas", auth, async (req, res) => {
 
 // Nueva conexión: cuenta publicitaria -> tienda (+ filtro opcional por nombre de campaña)
 router.post("/meta/conexiones", auth, async (req, res) => {
-  const token = String(req.body?.token || "").trim();
+  const token = await tokenDe(req);
+  const origen = req.body?.facebook ? "facebook" : "token";
   const cuenta = meta.normalizarCuenta(req.body?.ad_account_id);
   const shop = String(req.body?.shop || "").trim().toLowerCase();
   const filtro = String(req.body?.filtro_campana || "").trim() || null;
@@ -71,7 +87,7 @@ router.post("/meta/conexiones", auth, async (req, res) => {
   if (!cuenta) return res.status(400).json({ error: "Elige la cuenta publicitaria" });
   if (!shop) return res.status(400).json({ error: "Elige la tienda" });
   try {
-    await meta.ensureTabla();
+    await meta.ensureTablaOauth();
     const tienda = await db.get("SELECT id, shop_domain FROM shops WHERE user_id = ? AND lower(shop_domain) = ? AND status <> 'deleted'", [req.user.id, shop]);
     if (!tienda) return res.status(400).json({ error: "Tienda no encontrada" });
     let info;
@@ -83,9 +99,9 @@ router.post("/meta/conexiones", auth, async (req, res) => {
       [req.user.id, cuenta, dominio, (filtro || "").toLowerCase()]);
     if (dup) return res.status(409).json({ error: "Esa cuenta ya está conectada a esta tienda con el mismo filtro" });
     await db.run(
-      `INSERT INTO meta_ads_cuentas (user_id, ad_account_id, nombre, moneda, token_cifrado, shop_domain, filtro_campana, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [req.user.id, cuenta, info.name || null, info.currency || null, meta.cifrar(token), dominio, filtro, new Date().toISOString()]);
+      `INSERT INTO meta_ads_cuentas (user_id, ad_account_id, nombre, moneda, token_cifrado, shop_domain, filtro_campana, created_at, origen)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [req.user.id, cuenta, info.name || null, info.currency || null, meta.cifrar(token), dominio, filtro, new Date().toISOString(), origen]);
     // Histórico de 90 días en segundo plano
     meta.sincronizarUsuario(req.user.id, 90).catch(e => console.error("[META ADS] histórico:", e.message));
     res.json({ ok: true, nombre: info.name, moneda: info.currency });

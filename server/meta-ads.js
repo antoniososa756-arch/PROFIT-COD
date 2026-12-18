@@ -42,7 +42,7 @@ function normalizarCuenta(id) {
 async function graph(path, token, params = {}) {
   const url = new URL(`${API}/${path}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, typeof v === "string" ? v : JSON.stringify(v));
-  url.searchParams.set("access_token", token);
+  if (token) url.searchParams.set("access_token", token);
   return graphUrl(url.toString());
 }
 async function graphUrl(url) {
@@ -161,4 +161,100 @@ async function sincronizarTodas() {
   } finally { corriendo = false; }
 }
 
-module.exports = { ensureTabla, normalizarCuenta, cuentasDelToken, infoCuenta, sincronizarUsuario, sincronizarTodas, cifrar };
+// ── "Conectar con Facebook" (OAuth con la app de ProfitCOD) ────────────────
+// Una sola app (META_APP_ID / META_APP_SECRET en Render) para todos: el
+// usuario inicia sesión con su Facebook y ProfitCOD ve TODAS las cuentas
+// publicitarias a las que esa persona tiene acceso (de cualquier negocio).
+// Token de larga duración: ~60 días; al reconectar se renueva en todas sus
+// conexiones de origen 'facebook'. Mientras la app esté en desarrollo solo
+// funciona para personas con rol en la app (admin/desarrollador/tester);
+// para cualquier cliente hace falta el acceso avanzado a ads_read de Meta.
+const jwt = require("jsonwebtoken");
+const REDIRECT = process.env.META_REDIRECT_URI || "https://profitcod.com/api/meta-oauth/callback";
+
+async function ensureTablaOauth() {
+  await ensureTabla();
+  if (global.__metaAdsOauth) return;
+  await db.run(`CREATE TABLE IF NOT EXISTS meta_ads_oauth (
+    user_id INTEGER PRIMARY KEY,
+    token_cifrado TEXT NOT NULL,
+    expira TEXT,
+    fb_nombre TEXT,
+    updated_at TEXT
+  )`);
+  await db.run(`ALTER TABLE meta_ads_cuentas ADD COLUMN IF NOT EXISTS origen TEXT`);
+  global.__metaAdsOauth = true;
+}
+
+function oauthConfigurado() {
+  return !!(process.env.META_APP_ID && process.env.META_APP_SECRET);
+}
+
+function oauthUrl(userId) {
+  const state = jwt.sign({ uid: userId, p: "meta-ads" }, process.env.JWT_SECRET, { expiresIn: "15m" });
+  const u = new URL(`https://www.facebook.com/${process.env.META_API_VERSION || "v24.0"}/dialog/oauth`);
+  u.searchParams.set("client_id", process.env.META_APP_ID);
+  u.searchParams.set("redirect_uri", REDIRECT);
+  u.searchParams.set("state", state);
+  if (process.env.META_LOGIN_CONFIG_ID) u.searchParams.set("config_id", process.env.META_LOGIN_CONFIG_ID);
+  else u.searchParams.set("scope", "ads_read");
+  return u.toString();
+}
+
+function paginaCierre(ok, texto) {
+  const datos = JSON.stringify({ tipo: "meta-oauth", ok, texto });
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>ProfitCOD</title></head>
+<body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:90vh;text-align:center;">
+<div><div style="font-size:40px;">${ok ? "✅" : "⚠️"}</div><p>${texto.replace(/</g, "&lt;")}</p><p style="color:#888;font-size:13px;">Puedes cerrar esta ventana.</p></div>
+<script>try{window.opener&&window.opener.postMessage(${datos.replace(/</g, "\\u003c")},location.origin);}catch(e){}setTimeout(function(){window.close();},${ok ? 1200 : 6000});</script>
+</body></html>`;
+}
+
+// GET /api/meta-oauth/callback (sin auth: lo llama Facebook; el usuario va en state)
+async function oauthCallback(req, res) {
+  res.type("html");
+  try {
+    if (req.query.error) return res.send(paginaCierre(false, "Has cancelado la conexión con Facebook."));
+    let st;
+    try { st = jwt.verify(String(req.query.state || ""), process.env.JWT_SECRET); } catch { st = null; }
+    if (!st || st.p !== "meta-ads" || !st.uid) return res.send(paginaCierre(false, "Enlace caducado. Vuelve a pulsar «Conectar con Facebook»."));
+    const corto = await graph("oauth/access_token", "", {
+      client_id: process.env.META_APP_ID, client_secret: process.env.META_APP_SECRET,
+      redirect_uri: REDIRECT, code: String(req.query.code || ""),
+    }).catch(e => { throw e; });
+    const largo = await graph("oauth/access_token", "", {
+      grant_type: "fb_exchange_token", client_id: process.env.META_APP_ID,
+      client_secret: process.env.META_APP_SECRET, fb_exchange_token: corto.access_token,
+    });
+    const token = largo.access_token || corto.access_token;
+    const expira = largo.expires_in ? new Date(Date.now() + largo.expires_in * 1000).toISOString() : null;
+    let nombre = null;
+    try { nombre = (await graph("me", token, { fields: "name" })).name || null; } catch {}
+    await ensureTablaOauth();
+    const cif = cifrar(token);
+    await db.run(
+      `INSERT INTO meta_ads_oauth (user_id, token_cifrado, expira, fb_nombre, updated_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (user_id) DO UPDATE SET token_cifrado = EXCLUDED.token_cifrado, expira = EXCLUDED.expira, fb_nombre = EXCLUDED.fb_nombre, updated_at = EXCLUDED.updated_at`,
+      [st.uid, cif, expira, nombre, new Date().toISOString()]);
+    // Renovar el token en las conexiones ya hechas con Facebook
+    await db.run("UPDATE meta_ads_cuentas SET token_cifrado = ?, last_error = NULL WHERE user_id = ? AND origen = 'facebook'", [cif, st.uid]);
+    return res.send(paginaCierre(true, `Conectado con Facebook${nombre ? " como " + nombre : ""}.`));
+  } catch (e) {
+    console.error("[META ADS] OAuth:", e.message);
+    return res.send(paginaCierre(false, e.message || "No se pudo conectar con Facebook."));
+  }
+}
+
+async function estadoOauth(userId) {
+  await ensureTablaOauth();
+  const r = await db.get("SELECT expira, fb_nombre, updated_at FROM meta_ads_oauth WHERE user_id = ?", [userId]);
+  return { configurado: oauthConfigurado(), conectado: !!r, nombre: r?.fb_nombre || null, expira: r?.expira || null };
+}
+async function tokenFacebook(userId) {
+  await ensureTablaOauth();
+  const r = await db.get("SELECT token_cifrado FROM meta_ads_oauth WHERE user_id = ?", [userId]);
+  return r ? descifrar(r.token_cifrado) : null;
+}
+
+module.exports = { ensureTabla, ensureTablaOauth, normalizarCuenta, cuentasDelToken, infoCuenta, sincronizarUsuario, sincronizarTodas, cifrar,
+  oauthConfigurado, oauthUrl, oauthCallback, estadoOauth, tokenFacebook };
