@@ -48,7 +48,9 @@ router.get("/meta/conexiones", auth, async (req, res) => {
     await meta.ensureTablaOauth();
     const rows = await db.all(
       `SELECT id, ad_account_id, nombre, moneda, shop_domain, filtro_campana, last_sync, last_error, origen,
-              (SELECT a.nombre FROM meta_ads_accesos a WHERE a.id = meta_ads_cuentas.acceso_id) AS acceso_nombre
+              (SELECT a.nombre FROM meta_ads_accesos a WHERE a.id = meta_ads_cuentas.acceso_id) AS acceso_nombre,
+              (SELECT s.shop_name FROM shops s WHERE s.user_id = meta_ads_cuentas.user_id AND s.shop_domain = meta_ads_cuentas.shop_domain
+                 AND s.status <> 'deleted' ORDER BY (s.status = 'active') DESC, s.id DESC LIMIT 1) AS shop_name
        FROM meta_ads_cuentas WHERE user_id = ? ORDER BY shop_domain, id`, [req.user.id]);
     res.json(rows || []);
   } catch (e) { res.status(500).json({ error: "Error BD" }); }

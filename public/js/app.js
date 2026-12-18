@@ -12378,7 +12378,7 @@ async function abrirMetaAuto() {
         return `<div style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:9px;margin-bottom:6px;">
           <div style="flex:1;min-width:0;">
             <div style="font-weight:600;color:var(--text);">${escapeHtml(c.nombre || c.ad_account_id)} <span style="font-weight:400;color:var(--muted);">${escapeHtml(c.ad_account_id)}${c.moneda ? " · " + escapeHtml(c.moneda) : ""}</span></div>
-            <div style="font-size:14px;color:var(--muted);">→ ${escapeHtml(c.shop_domain)}${c.filtro_campana ? ` · campañas con «${escapeHtml(c.filtro_campana)}»` : ""} · actualizado: ${cuando}${c.origen === "facebook" ? " · vía Facebook" + (c.acceso_nombre ? " (" + escapeHtml(c.acceso_nombre) + ")" : "") : ""}</div>
+            <div style="font-size:14px;color:var(--muted);">→ <b style="color:var(--text);">${escapeHtml(c.shop_name || c.shop_domain)}</b>${c.filtro_campana ? ` · campañas con «${escapeHtml(c.filtro_campana)}»` : ""} · actualizado: ${cuando}${c.origen === "facebook" ? " · vía Facebook" + (c.acceso_nombre ? " (" + escapeHtml(c.acceso_nombre) + ")" : "") : ""}</div>
             ${c.last_error ? `<div style="font-size:14px;color:#dc2626;margin-top:3px;">⚠️ ${escapeHtml(c.last_error)}</div>` : ""}
             ${c.moneda && c.moneda !== "EUR" ? `<div style="font-size:14px;color:#f59e0b;margin-top:3px;">La cuenta está en ${escapeHtml(c.moneda)}: el gasto se guarda tal cual, sin convertir a euros.</div>` : ""}
           </div>
