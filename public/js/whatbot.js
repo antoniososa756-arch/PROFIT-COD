@@ -580,6 +580,15 @@
     else if (d.event === "CANCEL") sesion = { cancelado: true, paso: d.data?.current_step, error: d.data?.error_message };
     else if (d.event === "ERROR") sesion = { cancelado: true, error: d.data?.error_message };
   });
+  // Aviso de "conectando" en la tabla y en el boton mientras Meta y ProfitCOD terminan
+  function cargando(box, texto) {
+    const btn = box.querySelector("#wbi-conectar");
+    if (btn) { btn.disabled = !!texto; btn.style.opacity = texto ? ".7" : ""; btn.querySelector("span").textContent = texto ? "Conectando…" : "Conectar WhatsApp →"; }
+    if (!texto) return;
+    const t = box.querySelector("#wbi-tabla");
+    if (t) t.innerHTML = `<div class="wbi-vacio" style="display:flex;flex-direction:column;align-items:center;gap:12px"><div style="width:34px;height:34px;border:3px solid #bbf7d0;border-top-color:#22c55e;border-radius:50%;animation:wbiGiro .8s linear infinite"></div><b style="color:#15803d">${texto}</b><span>No cierres esta página. Puede tardar hasta un minuto.</span></div>`;
+  }
+
   async function conectarWhatsApp(box, coexistencia) {
     try {
       cfg = cfg || await api("/config");
@@ -589,21 +598,23 @@
     sesion = null;
     window.FB.login((resp) => {
       const code = resp && resp.authResponse && resp.authResponse.code;
-      if (!code) return aviso("Conexión cancelada", "No se completó el registro en la ventana de Meta.", true);
+      if (!code) { cargando(box, null); return aviso("Conexión cancelada", "No se completó el registro en la ventana de Meta.", true); }
+      cargando(box, "Recibiendo los datos de tu número desde Meta…");
       // La ventana manda los identificadores por postMessage; puede llegar un poco despues del code
       let intentos = 0;
       const esperar = async () => {
         if (!sesion && intentos++ < 20) return setTimeout(esperar, 500);
-        if (!sesion || sesion.cancelado) return aviso("Conexión incompleta", (sesion && sesion.error) || "Meta no devolvió el número elegido. Vuelve a intentarlo.", true);
-        if (!sesion.phone_number_id) return aviso("Falta el número", "Se creó la cuenta de WhatsApp pero no se eligió un número. Vuelve a conectar y añade el número.", true);
-        aviso("Conectando…", "Registrando el número en WhatsApp, un momento.");
+        if (!sesion || sesion.cancelado) { await refrescar(box); cargando(box, null); return aviso("Conexión incompleta", (sesion && sesion.error) || "Meta no devolvió el número elegido. Vuelve a intentarlo.", true); }
+        if (!sesion.phone_number_id) { await refrescar(box); cargando(box, null); return aviso("Falta el número", "Se creó la cuenta de WhatsApp pero no se eligió un número. Vuelve a conectar y añade el número.", true); }
+        cargando(box, "Registrando tu número en WhatsApp…");
         try {
           const r = await api("/conectar", { method: "POST", body: JSON.stringify({
             code, waba_id: sesion.waba_id, phone_number_id: sesion.phone_number_id,
             coexistencia: coexistencia || sesion.evento === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING" }) });
           aviso("✅ WhatsApp conectado", r.aviso ? "Conectado, con un aviso: " + r.aviso : "Tu número ya está listo en WhatBot.");
           await refrescar(box);
-        } catch (e) { aviso("No se pudo conectar", e.message, true); }
+        } catch (e) { await refrescar(box); aviso("No se pudo conectar", e.message, true); }
+        cargando(box, null);
       };
       esperar();
     }, {
@@ -646,6 +657,7 @@
       .wbi-ilus .aro{position:relative;width:96px;height:96px;border-radius:50%;background:#dcfce7;display:flex;align-items:center;justify-content:center;animation:wbiLatido 2.4s ease-in-out infinite}
       .wbi-ilus .bola{width:66px;height:66px;border-radius:50%;background:#22c55e;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 20px rgba(34,197,94,.35)}
       .wbi-ilus .bola svg{width:36px;height:36px}
+      @keyframes wbiGiro{to{transform:rotate(360deg)}}
       @keyframes wbiLatido{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,.25)}50%{box-shadow:0 0 0 14px rgba(34,197,94,0)}}
       .wbi-seguro{font-size:13px;font-weight:700;color:#16a34a;display:flex;align-items:center;gap:6px}
       .wbi-btn{width:100%;max-width:420px;height:52px;border:none;border-radius:12px;background:#22c55e;color:#fff;font:inherit;font-size:16px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 6px 16px rgba(34,197,94,.3);transition:.15s}
