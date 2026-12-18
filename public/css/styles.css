@@ -2422,5 +2422,7 @@ body.dark .rejilla tbody tr.ads-fila-hoy:hover td:not(.ads-sel) { background: rg
 .app-switch-btn { border:none; background:transparent; color:#b5b5b5; font-size:11px; font-weight:800; letter-spacing:.6px; padding:5px 13px; border-radius:999px; cursor:pointer; white-space:nowrap; transition:background .15s, color .15s; }
 .app-switch-btn:hover { color:#fff; background:#333; }
 .app-switch-btn.activo { background:#22c55e; color:#fff; }
-#appsw-whatbot.activo { background:#25d366; color:#0b2e17; }
+#appsw-whatbot { color:#7dd3fc; }
+#appsw-whatbot:hover { color:#fff; background:rgba(56,189,248,.18); }
+#appsw-whatbot.activo { background:#38bdf8; color:#fff; }
 @media (max-width: 640px) { .app-switch { margin-left:6px; } .app-switch-btn { padding:5px 9px; font-size:10px; } }
