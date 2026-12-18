@@ -553,6 +553,9 @@ function startCrons() {
   const syncMetaAds = () => require("./meta-ads").sincronizarTodas().catch(e => console.error("[CRON] Meta Ads:", e.message));
   setInterval(syncMetaAds, 60 * 60 * 1000);
   setTimeout(syncMetaAds, 3 * 60 * 1000);
+  // Cada 10 h: repaso de los últimos 90 días (Meta a veces corrige gasto antiguo)
+  const repasoMetaAds = () => require("./meta-ads").sincronizarTodas(90).catch(e => console.error("[CRON] Meta Ads 90 días:", e.message));
+  setInterval(repasoMetaAds, 10 * 60 * 60 * 1000);
 
   console.log("✅ [CRON] Crons iniciados — Shopify cada 1min, MRW y CTT cada 5min");
 

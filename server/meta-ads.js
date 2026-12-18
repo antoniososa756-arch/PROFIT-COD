@@ -148,14 +148,20 @@ async function sincronizarUsuario(userId, dias = 2) {
 }
 
 let corriendo = false;
-async function sincronizarTodas() {
+// dias = 2 (cada hora: hoy y ayer) o 90 (cada 10 h: repaso de 3 meses por si
+// Meta corrige gasto antiguo). Si ya hay una vuelta en marcha, la de 90 días
+// espera a que acabe (hasta 15 min); la de cada hora simplemente se salta.
+async function sincronizarTodas(dias = 2) {
+  if (corriendo && dias > 2) {
+    for (let i = 0; i < 90 && corriendo; i++) await new Promise(r => setTimeout(r, 10000));
+  }
   if (corriendo) return;
   corriendo = true;
   try {
     await ensureTabla();
     const users = await db.all("SELECT DISTINCT user_id FROM meta_ads_cuentas");
     for (const u of users) {
-      try { await sincronizarUsuario(u.user_id, 2); }
+      try { await sincronizarUsuario(u.user_id, dias); }
       catch (e) { console.error(`[META ADS] usuario ${u.user_id}:`, e.message); }
     }
   } finally { corriendo = false; }
