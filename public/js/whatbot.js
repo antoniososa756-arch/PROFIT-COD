@@ -430,3 +430,160 @@
     pintar();
   };
 })();
+
+// =====================================================================
+// WHATBOT — Integraciones (conectar numero de WhatsApp Business)
+// De momento interfaz: la conexion real se hara con el "registro
+// insertado" de Meta (Embedded Signup) cuando la app tenga WhatsApp.
+// =====================================================================
+(function () {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const WA = '<svg viewBox="0 0 32 32"><path fill="currentColor" d="M16 3C8.8 3 3 8.7 3 15.8c0 2.5.7 4.9 2 6.9L3 29l6.5-2c2 1.1 4.2 1.6 6.5 1.6 7.2 0 13-5.7 13-12.8S23.2 3 16 3zm0 23.4c-2.1 0-4.1-.6-5.8-1.6l-.4-.2-3.9 1.2 1.2-3.7-.3-.4c-1.2-1.8-1.8-3.8-1.8-5.9C5 9.9 9.9 5.2 16 5.2S27 9.9 27 15.8s-4.9 10.6-11 10.6zm6-7.9c-.3-.2-2-1-2.3-1.1-.3-.1-.5-.2-.8.2-.2.3-.9 1.1-1.1 1.3-.2.2-.4.2-.7.1-.3-.2-1.4-.5-2.7-1.7-1-.9-1.7-2-1.9-2.3-.2-.3 0-.5.1-.7l.5-.6c.2-.2.2-.3.3-.6.1-.2 0-.4 0-.6l-1.1-2.5c-.3-.7-.6-.6-.8-.6h-.7c-.2 0-.6.1-.9.4-.3.3-1.2 1.1-1.2 2.8s1.2 3.2 1.4 3.5c.2.2 2.4 3.7 5.8 5.1.8.4 1.4.6 1.9.7.8.3 1.5.2 2.1.1.6-.1 2-.8 2.2-1.6.3-.8.3-1.4.2-1.6-.1-.1-.3-.2-.6-.4z"/></svg>';
+
+  // Numeros conectados (de momento ejemplo; vendran del servidor)
+  const numeros = [
+    { id: 1, nombre: "AURA Atención al cliente", numero: "+34 600 000 000", conectado: "2026-12-18T12:33:00", estado: "activo", nombreVerif: "En revisión", calidad: "Alta", ejemplo: true },
+  ];
+
+  function estilos() {
+    if (document.getElementById("wb-int-css")) return;
+    const s = document.createElement("style");
+    s.id = "wb-int-css";
+    s.textContent = `
+      .wbi{display:flex;flex-direction:column;gap:22px}
+      .wbi-hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);border:1px solid var(--border);border-radius:18px;overflow:hidden;background:#fff}
+      body.dark .wbi-hero{background:var(--card)}
+      .wbi-izq{padding:34px 36px;display:flex;flex-direction:column;gap:18px;background:linear-gradient(135deg,#f0fdf4 0%,#f0f9ff 100%)}
+      body.dark .wbi-izq{background:transparent}
+      .wbi-cab{display:flex;gap:16px;align-items:center}
+      .wbi-logo{width:64px;height:64px;border-radius:16px;background:#dcfce7;color:#16a34a;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+      .wbi-logo svg{width:36px;height:36px}
+      .wbi-tit{font-size:24px;font-weight:800;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+      .wbi-tit span{font-size:12px;font-weight:700;color:#16a34a;background:#dcfce7;border-radius:999px;padding:3px 10px}
+      .wbi-sub{font-size:14.5px;color:#4b5563;line-height:1.6;max-width:560px}
+      .wbi-lista{display:flex;flex-direction:column;gap:10px;margin:4px 0 0;padding:0;list-style:none}
+      .wbi-lista li{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:#374151}
+      .wbi-lista li b{color:#111827}
+      .wbi-lista i{font-style:normal;width:22px;height:22px;border-radius:50%;background:#22c55e;color:#fff;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px}
+      .wbi-der{padding:34px 36px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;border-left:1px solid var(--border)}
+      .wbi-ilus{position:relative;width:150px;height:130px;display:flex;align-items:center;justify-content:center}
+      .wbi-ilus::before{content:"";position:absolute;bottom:6px;width:130px;height:26px;border-radius:50%;background:#dcfce7}
+      .wbi-ilus .aro{position:relative;width:96px;height:96px;border-radius:50%;background:#dcfce7;display:flex;align-items:center;justify-content:center;animation:wbiLatido 2.4s ease-in-out infinite}
+      .wbi-ilus .bola{width:66px;height:66px;border-radius:50%;background:#22c55e;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 20px rgba(34,197,94,.35)}
+      .wbi-ilus .bola svg{width:36px;height:36px}
+      @keyframes wbiLatido{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,.25)}50%{box-shadow:0 0 0 14px rgba(34,197,94,0)}}
+      .wbi-seguro{font-size:13px;font-weight:700;color:#16a34a;display:flex;align-items:center;gap:6px}
+      .wbi-btn{width:100%;max-width:420px;height:52px;border:none;border-radius:12px;background:#22c55e;color:#fff;font:inherit;font-size:16px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 6px 16px rgba(34,197,94,.3);transition:.15s}
+      .wbi-btn:hover{background:#16a34a;transform:translateY(-1px)}
+      .wbi-btn svg{width:22px;height:22px}
+      .wbi-nota{font-size:12px;color:#6b7280;text-align:center;max-width:380px;line-height:1.5}
+
+      .wbi-sec-tit{font-size:16px;font-weight:800;display:flex;align-items:center;gap:8px}
+      .wbi-sec-tit span{font-size:12px;font-weight:700;background:#e0f2fe;color:#0369a1;border-radius:999px;padding:2px 9px}
+      .wbi-tabla{border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#fff}
+      body.dark .wbi-tabla{background:var(--card)}
+      .wbi-fila{display:grid;grid-template-columns:minmax(220px,2fr) minmax(120px,1fr) minmax(150px,1.2fr) minmax(140px,1fr) 250px;align-items:center;gap:16px;padding:16px 20px;border-top:1px solid var(--border)}
+      .wbi-fila.cab{border-top:none;background:#f8fbfe;padding:10px 20px;font-size:11.5px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.4px}
+      body.dark .wbi-fila.cab{background:transparent}
+      .wbi-neg{display:flex;gap:12px;align-items:center;min-width:0}
+      .wbi-neg .ico{width:42px;height:42px;border-radius:50%;background:#22c55e;color:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+      .wbi-neg .ico svg{width:24px;height:24px}
+      .wbi-neg b{display:block;font-size:14px}
+      .wbi-neg small{display:block;font-size:12px;color:#6b7280;line-height:1.4}
+      .wbi-est{font-size:13px;font-weight:700;display:flex;flex-direction:column;gap:2px}
+      .wbi-est .p{display:flex;align-items:center;gap:6px}
+      .wbi-est .p::before{content:"";width:8px;height:8px;border-radius:50%;background:#22c55e}
+      .wbi-est.off .p::before{background:#ef4444}
+      .wbi-est small{font-size:11.5px;font-weight:500;color:#6b7280}
+      .wbi-num{font-size:13.5px;font-weight:700}
+      .wbi-num small{display:block;font-size:11.5px;font-weight:500;color:#6b7280}
+      .wbi-fecha{font-size:13px;font-weight:600}
+      .wbi-acc{display:flex;gap:8px;justify-content:flex-end}
+      .wbi-a{height:34px;padding:0 13px;border-radius:9px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:6px;background:#fff}
+      .wbi-a.ges{border:1px solid #bae6fd;color:#0284c7}
+      .wbi-a.ges:hover{background:#f0f9ff}
+      .wbi-a.des{border:1px solid #fecaca;color:#dc2626}
+      .wbi-a.des:hover{background:#fef2f2}
+      .wbi-ej{font-size:10.5px;font-weight:800;background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:middle}
+      .wbi-vacio{padding:34px 20px;text-align:center;color:#6b7280;font-size:13.5px}
+      @media (max-width:1100px){.wbi-hero{grid-template-columns:1fr}.wbi-der{border-left:none;border-top:1px solid var(--border)}.wbi-fila{grid-template-columns:1fr 1fr}.wbi-fila.cab{display:none}.wbi-acc{justify-content:flex-start}}
+    `;
+    document.head.appendChild(s);
+  }
+
+  const fechaLarga = (d) => new Date(d).toLocaleString("es-ES", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+  function htmlNumeros() {
+    if (!numeros.length) return `<div class="wbi-vacio">Aún no has conectado ningún número. Pulsa <b>Conectar WhatsApp</b> para empezar.</div>`;
+    return `
+      <div class="wbi-fila cab"><div>Negocio</div><div>Estado</div><div>Número</div><div>Conectado</div><div style="text-align:right">Acciones</div></div>
+      ${numeros.map((n) => `
+        <div class="wbi-fila">
+          <div class="wbi-neg"><div class="ico">${WA}</div><div style="min-width:0"><b>${esc(n.nombre)}${n.ejemplo ? '<span class="wbi-ej">EJEMPLO</span>' : ""}</b><small>WhatsApp Business · Cloud API</small></div></div>
+          <div class="wbi-est ${n.estado === "activo" ? "" : "off"}"><span class="p">${n.estado === "activo" ? "Activo" : "Desconectado"}</span><small>Nombre: ${esc(n.nombreVerif)}</small></div>
+          <div class="wbi-num">${esc(n.numero)}<small>Calidad: ${esc(n.calidad)}</small></div>
+          <div class="wbi-fecha">${fechaLarga(n.conectado)}</div>
+          <div class="wbi-acc">
+            <button class="wbi-a ges" data-gestionar="${n.id}">⚙️ Gestionar</button>
+            <button class="wbi-a des" data-desconectar="${n.id}">✕ Desconectar</button>
+          </div>
+        </div>`).join("")}`;
+  }
+
+  const aviso = (t, m) => (typeof showToast === "function" ? showToast(t, m, "#0ea5e9") : alert(m));
+
+  window.wbRenderIntegraciones = function (box) {
+    estilos();
+    box.className = "card";
+    box.style.padding = "0";
+    box.style.border = "none";
+    box.style.background = "transparent";
+    box.innerHTML = `
+      <div class="wbi">
+        <div class="wbi-hero">
+          <div class="wbi-izq">
+            <div class="wbi-cab">
+              <div class="wbi-logo">${WA}</div>
+              <div class="wbi-tit">WhatsApp Business <span>Recomendado</span></div>
+            </div>
+            <div class="wbi-sub">Conecta tu cuenta de WhatsApp Business para enviar mensajes, automatizar respuestas y atender a tus clientes desde ProfitCOD.</div>
+            <ul class="wbi-lista">
+              <li><i>✓</i><span><b>Confirmación automática</b> de pedidos contra reembolso, con botones para el cliente.</span></li>
+              <li><i>✓</i><span><b>Avisos de envío y reparto</b> según el estado del pedido en MRW, CTT o Correos Express.</span></li>
+              <li><i>✓</i><span><b>Bandeja de chat</b> para responder a todos tus clientes en un solo sitio.</span></li>
+              <li><i>✓</i><span><b>API oficial de Meta</b>: sin riesgo de bloqueos por usar apps no oficiales.</span></li>
+            </ul>
+          </div>
+          <div class="wbi-der">
+            <div class="wbi-ilus"><div class="aro"><div class="bola">${WA}</div></div></div>
+            <div class="wbi-seguro">🛡️ Conexión segura con Meta</div>
+            <button class="wbi-btn" id="wbi-conectar">${WA}<span>Conectar WhatsApp →</span></button>
+            <div class="wbi-nota">Se abrirá una ventana de Facebook para elegir tu portfolio y tu número de WhatsApp Business.</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="wbi-sec-tit" style="margin-bottom:10px">Números conectados <span>${numeros.length}</span></div>
+          <div class="wbi-tabla" id="wbi-tabla">${htmlNumeros()}</div>
+        </div>
+      </div>`;
+
+    box.querySelector(".wbi").addEventListener("click", (e) => {
+      if (e.target.closest("#wbi-conectar")) {
+        aviso("Próximamente", "La conexión con WhatsApp se activará cuando Meta habilite WhatsApp en la app ProfitCOD.");
+        return;
+      }
+      const des = e.target.closest("[data-desconectar]");
+      if (des) {
+        const i = numeros.findIndex((n) => n.id === Number(des.dataset.desconectar));
+        if (i >= 0 && confirm("¿Desconectar este número de WhatsApp?")) {
+          numeros.splice(i, 1);
+          box.querySelector("#wbi-tabla").innerHTML = htmlNumeros();
+          box.querySelector(".wbi-sec-tit span").textContent = numeros.length;
+        }
+        return;
+      }
+      if (e.target.closest("[data-gestionar]")) aviso("Próximamente", "Aquí podrás ver el perfil, las plantillas y el estado del número.");
+    });
+  };
+})();

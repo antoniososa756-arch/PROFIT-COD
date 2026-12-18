@@ -2861,10 +2861,11 @@ function abrirWhatbot(sec) {
   if (s) s.textContent = info.sub;
   if (c) c.textContent = info.titulo;
   const box = document.getElementById("cardBox");
-  if (box && sec === "chat" && typeof window.wbRenderChat === "function") {
+  const RENDER_WB = { chat: window.wbRenderChat, integraciones: window.wbRenderIntegraciones };
+  if (box && typeof RENDER_WB[sec] === "function") {
     uiEntrada(box);
     box.dataset.wb = "1";
-    window.wbRenderChat(box);
+    RENDER_WB[sec](box);
   } else if (box) {
     uiEntrada(box);
     limpiarCajaWhatbot(box);
