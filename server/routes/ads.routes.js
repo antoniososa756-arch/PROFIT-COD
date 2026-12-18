@@ -41,6 +41,10 @@ router.post("/", auth, async (req, res) => {
 
 // ── Meta Ads automático (ver server/meta-ads.js) ───────────────────────────
 const meta = require("../meta-ads");
+// Cuenta de apoyo: solo ve y toca los accesos de Facebook que conectó ella y
+// las conexiones hechas con ellos (nunca los del dueño). null = dueño/admin.
+const soloDe = req => (req.user.own_id && req.user.own_id !== req.user.id) ? req.user.own_id : null;
+const filtroConexiones = req => soloDe(req) ? ` AND acceso_id IN (SELECT id FROM meta_ads_accesos WHERE creado_por = ${parseInt(soloDe(req)) || 0})` : "";
 
 // Conexiones de la cuenta (sin el token)
 router.get("/meta/conexiones", auth, async (req, res) => {
@@ -51,24 +55,24 @@ router.get("/meta/conexiones", auth, async (req, res) => {
               (SELECT a.nombre FROM meta_ads_accesos a WHERE a.id = meta_ads_cuentas.acceso_id) AS acceso_nombre,
               (SELECT s.shop_name FROM shops s WHERE s.user_id = meta_ads_cuentas.user_id AND s.shop_domain = meta_ads_cuentas.shop_domain
                  AND s.status <> 'deleted' ORDER BY (s.status = 'active') DESC, s.id DESC LIMIT 1) AS shop_name
-       FROM meta_ads_cuentas WHERE user_id = ? ORDER BY shop_domain, id`, [req.user.id]);
+       FROM meta_ads_cuentas WHERE user_id = ?${filtroConexiones(req)} ORDER BY shop_domain, id`, [req.user.id]);
     res.json(rows || []);
   } catch (e) { res.status(500).json({ error: "Error BD" }); }
 });
 
 // Token a usar: el de un acceso de Facebook (facebook: true + acceso_id) o uno pegado
 async function tokenDe(req) {
-  if (req.body?.facebook) return (await meta.tokenAcceso(req.user.id, parseInt(req.body?.acceso_id) || 0)) || "";
+  if (req.body?.facebook) return (await meta.tokenAcceso(req.user.id, parseInt(req.body?.acceso_id) || 0, soloDe(req))) || "";
   return String(req.body?.token || "").trim();
 }
 
 // Accesos de Facebook de la cuenta + enlaces para conectar uno nuevo o reconectar cada uno
 router.get("/meta/oauth", auth, async (req, res) => {
   try {
-    const est = await meta.estadoOauth(req.user.id);
+    const est = await meta.estadoOauth(req.user.id, soloDe(req));
     if (est.configurado) {
-      est.url = meta.oauthUrl(req.user.id);
-      est.accesos = est.accesos.map(a => ({ ...a, url_reconectar: meta.oauthUrl(req.user.id, a.id) }));
+      est.url = meta.oauthUrl(req.user.id, null, soloDe(req));
+      est.accesos = est.accesos.map(a => ({ ...a, url_reconectar: meta.oauthUrl(req.user.id, a.id, soloDe(req)) }));
     }
     res.json(est);
   } catch (e) { res.status(500).json({ error: "Error" }); }
@@ -82,14 +86,14 @@ router.get("/meta/enlace", auth, async (req, res) => {
 
 // Quitar un acceso de Facebook (y las conexiones hechas con él)
 router.delete("/meta/accesos/:id", auth, async (req, res) => {
-  try { await meta.quitarAcceso(req.user.id, parseInt(req.params.id) || 0); res.json({ ok: true }); }
+  try { await meta.quitarAcceso(req.user.id, parseInt(req.params.id) || 0, soloDe(req)); res.json({ ok: true }); }
   catch (e) { res.status(500).json({ error: "Error BD" }); }
 });
 
 // Cuentas publicitarias de todos los accesos de Facebook
 router.get("/meta/cuentas-facebook", auth, async (req, res) => {
   try {
-    const r = await meta.cuentasDeAccesos(req.user.id);
+    const r = await meta.cuentasDeAccesos(req.user.id, soloDe(req));
     // Marcar las ocultas y a qué tienda(s) está ya conectada cada una
     const ocultas = new Set((await db.all("SELECT ad_account_id FROM meta_ads_ocultas WHERE user_id = ?", [req.user.id])).map(x => x.ad_account_id));
     const con = await db.all(
@@ -158,7 +162,8 @@ router.post("/meta/conexiones", auth, async (req, res) => {
 router.delete("/meta/conexiones/:id", auth, async (req, res) => {
   try {
     await meta.ensureTabla();
-    await db.run("DELETE FROM meta_ads_cuentas WHERE id = ? AND user_id = ?", [parseInt(req.params.id) || 0, req.user.id]);
+    await meta.ensureTablaOauth();
+    await db.run("DELETE FROM meta_ads_cuentas WHERE id = ? AND user_id = ?" + filtroConexiones(req), [parseInt(req.params.id) || 0, req.user.id]);
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: "Error BD" }); }
 });

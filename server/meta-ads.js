@@ -219,6 +219,8 @@ async function ensureTablaOauth() {
     updated_at TEXT,
     UNIQUE (user_id, clave)
   )`);
+  // Quién conectó cada acceso: una cuenta de apoyo solo ve y toca los suyos
+  await db.run(`ALTER TABLE meta_ads_accesos ADD COLUMN IF NOT EXISTS creado_por INTEGER`).catch(() => {});
   // Cuentas publicitarias que el usuario ha ocultado de la lista para elegir
   // (Meta sigue dando acceso a cuentas de conexiones anteriores)
   await db.run(`CREATE TABLE IF NOT EXISTS meta_ads_ocultas (user_id INTEGER NOT NULL, ad_account_id TEXT NOT NULL, PRIMARY KEY (user_id, ad_account_id))`);
@@ -239,8 +241,8 @@ function oauthConfigurado() {
 
 // reconectar: id del acceso a renovar (su botón Reconectar); sin él, se añade
 // o renueva el acceso de quien inicie sesión.
-function oauthUrl(userId, reconectar = null) {
-  const state = jwt.sign({ uid: userId, p: "meta-ads", r: reconectar || undefined }, process.env.JWT_SECRET, { expiresIn: "30m" });
+function oauthUrl(userId, reconectar = null, creadoPor = null) {
+  const state = jwt.sign({ uid: userId, p: "meta-ads", r: reconectar || undefined, c: creadoPor || undefined }, process.env.JWT_SECRET, { expiresIn: "30m" });
   const u = new URL(`https://www.facebook.com/${process.env.META_API_VERSION || "v24.0"}/dialog/oauth`);
   u.searchParams.set("client_id", process.env.META_APP_ID);
   u.searchParams.set("redirect_uri", REDIRECT);
@@ -309,14 +311,18 @@ async function oauthCallback(req, res) {
     if (me.client_business_id) {
       try { nombre = (await graph(me.client_business_id, token, { fields: "name" })).name || nombre; } catch {}
     }
-    const clave = me.client_business_id ? `negocio:${me.client_business_id}` : (me.id ? `persona:${me.id}` : `x:${Date.now()}`);
+    const claveBase = me.client_business_id ? `negocio:${me.client_business_id}` : (me.id ? `persona:${me.id}` : `x:${Date.now()}`);
+    // Cuenta de apoyo: clave propia, así nunca toca el acceso del dueño aunque sea el mismo negocio
+    const clave = st.c ? `${claveBase}:apoyo:${parseInt(st.c) || 0}` : claveBase;
     await ensureTablaOauth();
     const cif = cifrar(token);
     const ahora = new Date().toISOString();
     let acceso = null;
     const reconectar = parseInt(st.r) || 0;
     if (reconectar) acceso = await db.get("SELECT id FROM meta_ads_accesos WHERE id = ? AND user_id = ?", [reconectar, st.uid]);
+    // Una cuenta de apoyo (st.c) nunca renueva ni se junta con accesos ajenos
     const mismo = await db.get("SELECT id FROM meta_ads_accesos WHERE user_id = ? AND clave = ?", [st.uid, clave]);
+    if (st.c && acceso) { const a2 = await db.get("SELECT creado_por FROM meta_ads_accesos WHERE id = ?", [acceso.id]); if (a2?.creado_por !== st.c) acceso = null; }
     if (acceso && mismo && mismo.id !== acceso.id) {
       // Ya había otro acceso con esta misma clave: se juntan en él
       await db.run("UPDATE meta_ads_cuentas SET acceso_id = ? WHERE acceso_id = ?", [mismo.id, acceso.id]);
@@ -329,8 +335,8 @@ async function oauthCallback(req, res) {
         [clave, nombre, cif, expira, ahora, acceso.id]);
     } else {
       acceso = await db.get(
-        `INSERT INTO meta_ads_accesos (user_id, clave, nombre, token_cifrado, expira, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
-        [st.uid, clave, nombre, cif, expira, ahora]);
+        `INSERT INTO meta_ads_accesos (user_id, clave, nombre, token_cifrado, expira, updated_at, creado_por) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        [st.uid, clave, nombre, cif, expira, ahora, st.c || null]);
     }
     // Renovar el token en las conexiones hechas con este acceso
     await db.run("UPDATE meta_ads_cuentas SET token_cifrado = ?, last_error = NULL WHERE acceso_id = ?", [cif, acceso.id]);
@@ -341,20 +347,22 @@ async function oauthCallback(req, res) {
   }
 }
 
-async function estadoOauth(userId) {
+// soloDe: id de la cuenta de apoyo que pregunta -> solo los accesos que conectó ella
+const filtroAccesos = soloDe => soloDe ? " AND creado_por = " + (parseInt(soloDe) || 0) : "";
+async function estadoOauth(userId, soloDe = null) {
   await ensureTablaOauth();
-  const accesos = await db.all("SELECT id, nombre, expira, updated_at FROM meta_ads_accesos WHERE user_id = ? ORDER BY id", [userId]);
+  const accesos = await db.all("SELECT id, nombre, expira, updated_at FROM meta_ads_accesos WHERE user_id = ?" + filtroAccesos(soloDe) + " ORDER BY id", [userId]);
   return { configurado: oauthConfigurado(), accesos: accesos || [] };
 }
-async function tokenAcceso(userId, accesoId) {
+async function tokenAcceso(userId, accesoId, soloDe = null) {
   await ensureTablaOauth();
-  const r = await db.get("SELECT token_cifrado FROM meta_ads_accesos WHERE id = ? AND user_id = ?", [accesoId, userId]);
+  const r = await db.get("SELECT token_cifrado FROM meta_ads_accesos WHERE id = ? AND user_id = ?" + filtroAccesos(soloDe), [accesoId, userId]);
   return r ? descifrar(r.token_cifrado) : null;
 }
 // Cuentas publicitarias de todos los accesos (sin repetir), con su acceso
-async function cuentasDeAccesos(userId) {
+async function cuentasDeAccesos(userId, soloDe = null) {
   await ensureTablaOauth();
-  const accesos = await db.all("SELECT id, nombre, token_cifrado FROM meta_ads_accesos WHERE user_id = ? ORDER BY id", [userId]);
+  const accesos = await db.all("SELECT id, nombre, token_cifrado FROM meta_ads_accesos WHERE user_id = ?" + filtroAccesos(soloDe) + " ORDER BY id", [userId]);
   const vistas = new Set(), out = [], errores = [];
   for (const a of accesos) {
     try {
@@ -367,8 +375,9 @@ async function cuentasDeAccesos(userId) {
   }
   return { cuentas: out, errores };
 }
-async function quitarAcceso(userId, accesoId) {
+async function quitarAcceso(userId, accesoId, soloDe = null) {
   await ensureTablaOauth();
+  if (soloDe && !(await db.get("SELECT 1 FROM meta_ads_accesos WHERE id = ? AND user_id = ?" + filtroAccesos(soloDe), [accesoId, userId]))) return;
   await db.run("DELETE FROM meta_ads_cuentas WHERE user_id = ? AND acceso_id = ?", [userId, accesoId]);
   await db.run("DELETE FROM meta_ads_accesos WHERE user_id = ? AND id = ?", [userId, accesoId]);
 }

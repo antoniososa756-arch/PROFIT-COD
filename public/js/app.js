@@ -12312,7 +12312,7 @@ const BTN_META_AUTO = `<button onclick="abrirMetaAuto()"
   document.head.appendChild(st); })();
 // De momento solo para el admin: hasta que Meta apruebe la app (acceso
 // avanzado a ads_read) los clientes y las cuentas de apoyo no pueden conectar.
-function metaAutoVisible() { return currentUser?.role === "Administrador"; }
+function metaAutoVisible() { return currentUser?.role === "Administrador" || !!currentUser?.apoyoDeAdmin; }
 async function abrirMetaAuto() {
   if (!metaAutoVisible()) return;
   document.getElementById("meta-auto-modal")?.remove();
