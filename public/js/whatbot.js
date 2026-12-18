@@ -277,7 +277,7 @@
       .filter((c) => !q || (c.nombre + " " + c.tel + " " + c.mensajes.map((m) => m.texto).join(" ")).toLowerCase().includes(q))
       .filter((c) => st.filtro === "todos" || (st.filtro === "noleidos" ? c.noLeidos > 0 : c.estadoBot === "pausado"))
       .sort((a, b) => new Date(ultimo(b).at) - new Date(ultimo(a).at));
-    if (!lista.length) return `<div class="wb-vacio">No hay chats que coincidan.</div>`;
+    if (!lista.length) return st.real && !chats.length ? `<div class="wb-vacio">Aún no hay conversaciones.<br>Cuando un cliente escriba a tu número de WhatsApp aparecerá aquí.</div>` : `<div class="wb-vacio">No hay chats que coincidan.</div>`;
     return lista.map((c) => {
       const u = ultimo(c);
       const quien = u.de === "cliente" ? "Cliente" : u.de === "bot" ? "Bot" : "Agente";
@@ -315,7 +315,7 @@
   }
 
   function htmlConversacion(c) {
-    if (!c) return `<div class="wb-vacio">Elige un chat de la lista.</div>`;
+    if (!c) return st.real && !chats.length ? `<div class="wb-vacio">💬 Tu número ya está conectado. Los mensajes que te escriban aparecerán aquí en unos segundos.</div>` : `<div class="wb-vacio">Elige un chat de la lista.</div>`;
     const nota = st.modo === "nota";
     return `
       <div class="wb-cab">
