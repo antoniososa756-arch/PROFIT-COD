@@ -503,7 +503,10 @@ await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS estado_cambiado_at
 await pool.query(`
   CREATE OR REPLACE FUNCTION orders_set_estado_cambiado() RETURNS trigger AS $fn$
   BEGIN
-    IF NEW.fulfillment_status IS DISTINCT FROM OLD.fulfillment_status THEN
+    -- Si quien actualiza ya trae la hora real del cambio (p. ej. MRW, ver
+    -- utils/mrw-hora.js) se respeta; si no, la de ahora.
+    IF NEW.fulfillment_status IS DISTINCT FROM OLD.fulfillment_status
+       AND NEW.estado_cambiado_at IS NOT DISTINCT FROM OLD.estado_cambiado_at THEN
       NEW.estado_cambiado_at := now()::text;
     END IF;
     RETURN NEW;

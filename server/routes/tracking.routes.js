@@ -592,7 +592,8 @@ router.post("/mrw-sync-one", auth, async (req, res) => {
     const nuevoStatus = resolveStatusFromHistory(allEstados);
     console.log(`[MRW-ONE] ${order.tracking_number} → ${allEstados.join(" | ")} → ${nuevoStatus}`);
     if (nuevoStatus !== order.fulfillment_status) {
-      await req.db.run("UPDATE orders SET fulfillment_status = $1, updated_at = now()::text WHERE id = $2", [nuevoStatus, order.id]);
+      const horaReal = require("../utils/mrw-hora").horaCambioMRW(xml, nuevoStatus, resolveStatusFromHistory);
+      await req.db.run("UPDATE orders SET fulfillment_status = $1, updated_at = now()::text, estado_cambiado_at = COALESCE($3, estado_cambiado_at) WHERE id = $2", [nuevoStatus, order.id, horaReal]);
     }
     await req.db.run("UPDATE orders SET mrw_rejected = false WHERE id = $1", [order.id]).catch(() => {});
     // Se incluye el histórico bruto extraído para diagnóstico visible desde el
@@ -801,9 +802,10 @@ router.post("/mrw-sync", auth, async (req, res) => {
 
         await req.db.run("UPDATE orders SET carrier = COALESCE(carrier, 'mrw') WHERE id = $1", [order.id]).catch(() => {});
         if (nuevoStatus !== order.fulfillment_status && !esCambioRedundante) {
+          const horaReal = require("../utils/mrw-hora").horaCambioMRW(xml, nuevoStatus, resolveStatusFromHistory);
           await req.db.run(
-            "UPDATE orders SET fulfillment_status = $1, updated_at = now()::text WHERE id = $2",
-            [nuevoStatus, order.id]
+            "UPDATE orders SET fulfillment_status = $1, updated_at = now()::text, estado_cambiado_at = COALESCE($3, estado_cambiado_at) WHERE id = $2",
+            [nuevoStatus, order.id, horaReal]
           );
           updated++;
         }

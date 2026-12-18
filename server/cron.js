@@ -281,7 +281,9 @@ async function syncAllMRW() {
             const envioDesde = require("./franquicia").inicioEnvio(require("./franquicia").historialDesdeXml(xml));
             await db.run(`UPDATE orders SET mrw_estado_texto = $1, carrier = COALESCE(carrier, 'mrw'), envio_desde = COALESCE($3, envio_desde) WHERE id = $2`, [ultimoTextoRaw, pedido.id, envioDesde]).catch(() => {});
             if (nuevoStatus !== pedido.fulfillment_status) {
-              await db.run(`UPDATE orders SET fulfillment_status = $1, updated_at = now()::text WHERE id = $2`, [nuevoStatus, pedido.id]);
+              // Hora real del cambio según MRW (si no se sabe, el trigger pone la de ahora)
+              const horaReal = require("./utils/mrw-hora").horaCambioMRW(xml, nuevoStatus, resolveStatusFromHistory);
+              await db.run(`UPDATE orders SET fulfillment_status = $1, updated_at = now()::text, estado_cambiado_at = COALESCE($3, estado_cambiado_at) WHERE id = $2`, [nuevoStatus, pedido.id, horaReal]);
               updated++;
             }
           } catch(e) { console.error(`[CRON] MRW pedido ${pedido.tracking_number}:`, e.message); }
@@ -512,7 +514,8 @@ function startCrons() {
   // MRW: una vuelta empieza 5 min después de empezar la anterior, o nada
   // más acabar si la vuelta tardó más. Con setInterval, una vuelta de 5 min
   // y pico hacía saltar la siguiente y cada cuenta se revisaba cada 10 min.
-  // De 20:00 a 8:00 (hora de España) MRW no reparte: no se revisa nada
+  // De 22:00 a 8:00 (hora de España) MRW no reparte: no se revisa nada
+  // (hasta las 22 para pillar el mismo día las entregas tardías de franquicias)
   // (solo se mira la hora cada 5 min, sin consultar a MRW) y a las 8:00
   // vuelve a empezar solo.
   (function bucleMRW() {
@@ -523,7 +526,7 @@ function startCrons() {
       let espera = CADA;
       try {
         const h = horaMadrid();
-        const noche = h >= 20 || h < 8;
+        const noche = h >= 22 || h < 8;
         if (noche !== enPausa) {
           console.log(noche
             ? `🌙 [CRON] MRW en pausa nocturna (hora España ${h}h) — vuelve a las 8:00`
