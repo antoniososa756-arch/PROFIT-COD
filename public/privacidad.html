@@ -42,6 +42,7 @@
     <li><strong>Datos de cuenta:</strong> dirección de correo electrónico y contraseña (almacenada cifrada).</li>
     <li><strong>Datos de tienda Shopify:</strong> pedidos, clientes, productos e información de envío obtenidos a través de la API de Shopify con tu autorización explícita.</li>
     <li><strong>Datos de Gmail (opcional):</strong> acceso de solo lectura a correos de liquidación MRW para automatizar el registro de reembolsos. Solo leemos los correos de <em>onlinefact@mrw.es</em> con asunto "Factura de Reembolsos".</li>
+    <li><strong>Datos de Meta (opcional):</strong> si conectas tus cuentas publicitarias de Meta (Facebook / Instagram), leemos el gasto diario de publicidad de las cuentas publicitarias que autorices, el nombre e identificador de esas cuentas y su moneda, y el nombre de las campañas cuando usas el filtro por campaña.</li>
     <li><strong>Datos de facturación:</strong> información necesaria para la emisión de facturas (nombre, NIF, dirección).</li>
   </ul>
 
@@ -49,6 +50,7 @@
   <ul>
     <li>Gestionar los pedidos y el seguimiento logístico de tu tienda.</li>
     <li>Calcular métricas de rentabilidad, gastos e ingresos.</li>
+    <li>Rellenar automáticamente el gasto diario de publicidad de Meta en Gastos Ads para calcular la rentabilidad de cada tienda.</li>
     <li>Automatizar el registro de reembolsos COD mediante los PDFs de MRW.</li>
     <li>Gestionar tu suscripción y facturación.</li>
   </ul>
@@ -57,25 +59,30 @@
   <p>ProfitCOD solicita acceso de <strong>solo lectura</strong> a tu cuenta de Gmail exclusivamente para leer los correos de liquidación de reembolsos enviados por MRW. No leemos, almacenamos ni compartimos ningún otro correo. Puedes revocar este acceso en cualquier momento desde <a href="https://myaccount.google.com/permissions" target="_blank">myaccount.google.com/permissions</a> o desde la sección Integraciones de la plataforma.</p>
   <p>El uso que ProfitCOD hace de la información recibida de las APIs de Google se ajusta a la <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank">Política de datos de usuario de los servicios de API de Google</a>, incluidos los requisitos de uso limitado.</p>
 
-  <h2>5. Compartición de datos</h2>
+  <h2>5. Acceso a Meta (Facebook / Instagram Ads)</h2>
+  <p>Si usas «Conectar con Facebook» en Gastos Ads, ProfitCOD solicita el permiso <strong>ads_read</strong> (solo lectura) para las cuentas publicitarias que elijas. Solo usamos el <strong>gasto diario</strong> de esas cuentas para mostrártelo en tu cuenta de ProfitCOD. No creamos, modificamos ni pausamos anuncios, no accedemos a tus páginas, mensajes ni datos de tus clientes, y no compartimos ni vendemos esta información a terceros ni la usamos con fines publicitarios.</p>
+  <p>El código de acceso que nos da Meta se guarda cifrado. Puedes quitar cualquier cuenta publicitaria conectada desde Gastos Ads &gt; Meta automático, y revocar el acceso de ProfitCOD en cualquier momento desde la configuración de tu Facebook (Configuración &gt; Integraciones empresariales) o de tu Business Manager (Configuración del negocio &gt; Integraciones &gt; Apps conectadas). Para que eliminemos los datos obtenidos de Meta, escríbenos a <a href="mailto:nextleveldigital.ec@gmail.com">nextleveldigital.ec@gmail.com</a> y los borraremos en un plazo máximo de 30 días.</p>
+
+  <h2>6. Compartición de datos</h2>
   <p>No vendemos ni compartimos tus datos personales con terceros, salvo en los siguientes casos:</p>
   <ul>
     <li><strong>Shopify:</strong> para sincronizar pedidos de tu tienda.</li>
     <li><strong>MRW:</strong> para consultar el estado de envíos.</li>
+    <li><strong>Meta:</strong> para leer el gasto de publicidad de las cuentas publicitarias que conectes.</li>
     <li><strong>Stripe / PayPal:</strong> para procesar pagos de la suscripción.</li>
     <li><strong>Render:</strong> proveedor de infraestructura donde se aloja la plataforma.</li>
   </ul>
 
-  <h2>6. Conservación de datos</h2>
+  <h2>7. Conservación de datos</h2>
   <p>Los datos se conservan mientras mantengas tu cuenta activa. Al cancelar tu cuenta, los datos se eliminan en un plazo máximo de 30 días, salvo obligación legal de conservación.</p>
 
-  <h2>7. Tus derechos</h2>
+  <h2>8. Tus derechos</h2>
   <p>Tienes derecho a acceder, rectificar, suprimir, oponerte y portar tus datos. Para ejercerlos, contacta con nosotros en <a href="mailto:nextleveldigital.ec@gmail.com">nextleveldigital.ec@gmail.com</a>.</p>
 
-  <h2>8. Seguridad</h2>
-  <p>Todos los datos se transmiten mediante HTTPS. Las contraseñas se almacenan con hash bcrypt. Los tokens de acceso a Shopify y Gmail se almacenan cifrados en base de datos.</p>
+  <h2>9. Seguridad</h2>
+  <p>Todos los datos se transmiten mediante HTTPS. Las contraseñas se almacenan con hash bcrypt. Los tokens de acceso a Shopify, Gmail y Meta se almacenan cifrados en base de datos.</p>
 
-  <h2>9. Cambios en esta política</h2>
+  <h2>10. Cambios en esta política</h2>
   <p>Podemos actualizar esta política ocasionalmente. Te notificaremos de cambios significativos por correo electrónico o mediante un aviso en la plataforma.</p>
 </div>
 
