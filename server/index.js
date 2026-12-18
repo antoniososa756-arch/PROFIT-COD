@@ -125,6 +125,7 @@ app.use("/api/tracking",     auth, planCheck, require("./routes/tracking.routes"
 // Vuelta de "Conectar con Facebook" (Gastos Ads > Meta automático): la llama
 // Facebook sin cabecera Authorization; el usuario va firmado en state
 app.get("/api/meta-oauth/callback", (req, res) => require("./meta-ads").oauthCallback(req, res));
+app.get("/api/meta-oauth/start", (req, res) => require("./meta-ads").oauthStart(req, res));
 app.use("/api/ads",          auth, planCheck, require("./routes/ads.routes"));
 app.use("/api/gastos-fijos", auth, planCheck, require("./routes/gastos-fijos.routes"));
 app.use("/api/impuestos",    auth, planCheck, require("./routes/impuestos.routes"));

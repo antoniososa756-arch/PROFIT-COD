@@ -12326,7 +12326,7 @@ async function abrirMetaAuto() {
 
         <div style="border:1px solid var(--border);border-radius:10px;padding:14px;">
           <div style="font-weight:700;font-size:13px;color:var(--text);margin-bottom:10px;">➕ Conectar cuenta publicitaria</div>
-          <label style="font-size:12px;font-weight:600;color:var(--text);">1. Tu cuenta de Facebook</label>
+          <label style="font-size:12px;font-weight:600;color:var(--text);">1. Cuentas de Facebook conectadas</label>
           <div id="ma-fb" style="margin:5px 0 8px;font-size:13px;color:var(--muted);">Cargando...</div>
           <details id="ma-token-box" style="margin:0 0 12px;font-size:12px;color:var(--muted);">
             <summary style="cursor:pointer;">O pega un código de acceso (avanzado)</summary>
@@ -12374,7 +12374,7 @@ async function abrirMetaAuto() {
         return `<div style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:9px;margin-bottom:6px;">
           <div style="flex:1;min-width:0;">
             <div style="font-weight:600;color:var(--text);">${escapeHtml(c.nombre || c.ad_account_id)} <span style="font-weight:400;color:var(--muted);">${escapeHtml(c.ad_account_id)}${c.moneda ? " · " + escapeHtml(c.moneda) : ""}</span></div>
-            <div style="font-size:12px;color:var(--muted);">→ ${escapeHtml(c.shop_domain)}${c.filtro_campana ? ` · campañas con «${escapeHtml(c.filtro_campana)}»` : ""} · actualizado: ${cuando}${c.origen === "facebook" ? " · vía Facebook" : ""}</div>
+            <div style="font-size:12px;color:var(--muted);">→ ${escapeHtml(c.shop_domain)}${c.filtro_campana ? ` · campañas con «${escapeHtml(c.filtro_campana)}»` : ""} · actualizado: ${cuando}${c.origen === "facebook" ? " · vía Facebook" + (c.acceso_nombre ? " (" + escapeHtml(c.acceso_nombre) + ")" : "") : ""}</div>
             ${c.last_error ? `<div style="font-size:12px;color:#dc2626;margin-top:3px;">⚠️ ${escapeHtml(c.last_error)}</div>` : ""}
             ${c.moneda && c.moneda !== "EUR" ? `<div style="font-size:12px;color:#f59e0b;margin-top:3px;">La cuenta está en ${escapeHtml(c.moneda)}: el gasto se guarda tal cual, sin convertir a euros.</div>` : ""}
           </div>
@@ -12405,21 +12405,36 @@ async function abrirMetaAuto() {
 
   let modoFb = false;
   const pintarCuentas = (sel, j) => {
-    sel.innerHTML = j.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.nombre || a.id)} · ${escapeHtml(a.id)}${a.moneda ? " · " + escapeHtml(a.moneda) : ""}${a.activa ? "" : " (inactiva)"}</option>`).join("");
+    sel.innerHTML = j.map(a => `<option value="${escapeHtml(a.id)}" data-acceso="${a.acceso_id || ""}">${escapeHtml(a.nombre || a.id)} · ${escapeHtml(a.id)}${a.moneda ? " · " + escapeHtml(a.moneda) : ""}${a.activa === false ? " (inactiva)" : ""}${a.acceso_nombre ? " — de " + escapeHtml(a.acceso_nombre) : ""}</option>`).join("");
   };
+  // Cuentas publicitarias de TODOS los Facebook conectados (el tuyo, el de tu socio...)
   const cargarCuentasFb = async () => {
     const sel = ov.querySelector("#ma-cuenta");
-    sel.innerHTML = `<option value="">Buscando tus cuentas publicitarias...</option>`;
+    sel.innerHTML = `<option value="">Buscando cuentas publicitarias...</option>`;
     try {
-      const r = await fetch(`${API_BASE}/api/ads/meta/cuentas`, { method: "POST", headers: h, body: JSON.stringify({ facebook: true }) });
+      const r = await fetch(`${API_BASE}/api/ads/meta/cuentas-facebook`, { headers: h });
       const j = await r.json();
       if (!r.ok) { sel.innerHTML = `<option value="">—</option>`; return msg(j.error || "Error"); }
-      if (!j.length) { sel.innerHTML = `<option value="">—</option>`; return msg("Tu Facebook no tiene acceso a ninguna cuenta publicitaria."); }
+      if (j.errores?.length) msg("⚠️ " + j.errores.join(" · "));
+      if (!j.cuentas?.length) { sel.innerHTML = `<option value="">—</option>`; if (!j.errores?.length) msg("Los Facebook conectados no tienen acceso a ninguna cuenta publicitaria."); return; }
       modoFb = true;
-      pintarCuentas(sel, j);
+      pintarCuentas(sel, j.cuentas);
     } catch { msg("Error de conexión"); }
   };
   let pollFb = null;
+  // Abre Facebook en una ventana y espera a que vuelva (cambia la lista de accesos)
+  const abrirFacebook = (url, firmaAntes) => {
+    const w = window.open(url, "meta-oauth", "width=620,height=720");
+    if (!w) return msg("Tu navegador ha bloqueado la ventana emergente. Permite las ventanas de profitcod.com y vuelve a pulsar.");
+    clearInterval(pollFb);
+    pollFb = setInterval(async () => {
+      if (!document.body.contains(ov)) return clearInterval(pollFb);
+      const e2 = await fetch(`${API_BASE}/api/ads/meta/oauth`, { headers: h }).then(r => r.json()).catch(() => null);
+      if (e2 && firmaAccesos(e2) !== firmaAntes) { clearInterval(pollFb); msg("✅ Facebook conectado.", true); await pintarFb(); cargarCuentasFb(); pintarLista(); }
+      else if (w.closed) { clearInterval(pollFb); }
+    }, 2000);
+  };
+  const firmaAccesos = est => JSON.stringify((est.accesos || []).map(a => [a.id, a.updated_at]));
   const pintarFb = async () => {
     const box = ov.querySelector("#ma-fb");
     try {
@@ -12429,33 +12444,56 @@ async function abrirMetaAuto() {
         ov.querySelector("#ma-token-box").open = true;
         return est;
       }
-      const btn = (txt) => `<button id="ma-fb-btn" style="display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border:0;border-radius:8px;background:#1877F2;color:#fff;font-weight:700;cursor:pointer;font-family:inherit;">${txt}</button>`;
-      if (est.conectado) {
-        const exp = est.expira ? new Date(est.expira) : null;
-        const dias = exp ? Math.round((exp - Date.now()) / 86400000) : null;
-        box.innerHTML = `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <span style="color:#16a34a;font-weight:600;">✅ Conectado${est.nombre ? " como " + escapeHtml(est.nombre) : ""}</span>
+      const firma = firmaAccesos(est);
+      const filas = (est.accesos || []).map(a => {
+        const dias = a.expira ? Math.round((new Date(a.expira) - Date.now()) / 86400000) : null;
+        return `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:5px;">
+          <span style="color:#16a34a;font-weight:600;">✅ ${escapeHtml(a.nombre || "Facebook conectado")}</span>
           ${dias != null ? `<span style="color:${dias <= 7 ? "#dc2626" : "var(--muted)"};">· caduca en ${Math.max(0, dias)} días</span>` : `<span style="color:var(--muted);">· sin caducidad</span>`}
-          <button id="ma-fb-btn" style="padding:5px 10px;border:1px solid var(--border);border-radius:7px;background:var(--card);color:var(--text);cursor:pointer;font-size:12px;font-family:inherit;">Reconectar</button></div>`;
-      } else {
-        box.innerHTML = btn("f &nbsp;Conectar con Facebook");
-      }
-      ov.querySelector("#ma-fb-btn").onclick = () => {
-        const w = window.open(est.url, "meta-oauth", "width=620,height=720");
-        if (!w) return msg("Tu navegador ha bloqueado la ventana emergente. Permite las ventanas de profitcod.com y vuelve a pulsar.");
-        clearInterval(pollFb);
-        const antes = est.actualizado;
-        pollFb = setInterval(async () => {
-          if (!document.body.contains(ov)) return clearInterval(pollFb);
-          const e2 = await fetch(`${API_BASE}/api/ads/meta/oauth`, { headers: h }).then(r => r.json()).catch(() => null);
-          if (e2?.conectado && e2.actualizado !== antes) { clearInterval(pollFb); msg("✅ Facebook conectado.", true); await pintarFb(); cargarCuentasFb(); pintarLista(); }
-          else if (w.closed) { clearInterval(pollFb); }
-        }, 2000);
+          <span style="flex:1;"></span>
+          <button data-rec="${a.id}" style="padding:4px 9px;border:1px solid var(--border);border-radius:7px;background:var(--card);color:var(--text);cursor:pointer;font-size:12px;font-family:inherit;">Reconectar</button>
+          <button data-qacc="${a.id}" style="padding:4px 9px;border:1px solid var(--border);border-radius:7px;background:var(--card);color:#dc2626;cursor:pointer;font-size:12px;font-family:inherit;">Quitar</button>
+        </div>`;
+      }).join("");
+      box.innerHTML = `${filas}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+          <button id="ma-fb-btn" style="display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border:0;border-radius:8px;background:#1877F2;color:#fff;font-weight:700;cursor:pointer;font-family:inherit;">f &nbsp;${(est.accesos || []).length ? "Conectar otro Facebook" : "Conectar con Facebook"}</button>
+          <button id="ma-enlace-btn" style="padding:8px 14px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);font-weight:600;cursor:pointer;font-family:inherit;">🔗 Enlace para mi socio</button>
+        </div>
+        <div id="ma-enlace" style="margin-top:6px;"></div>`;
+      ov.querySelector("#ma-fb-btn").onclick = () => abrirFacebook(est.url, firma);
+      box.querySelectorAll("[data-rec]").forEach(b => b.onclick = () => {
+        const a = est.accesos.find(x => String(x.id) === b.dataset.rec);
+        if (a) abrirFacebook(a.url_reconectar, firma);
+      });
+      box.querySelectorAll("[data-qacc]").forEach(b => b.onclick = async () => {
+        if (!confirm("¿Quitar este Facebook? Se quitan también las cuentas publicitarias conectadas con él (el gasto ya guardado se queda).")) return;
+        await fetch(`${API_BASE}/api/ads/meta/accesos/${b.dataset.qacc}`, { method: "DELETE", headers: h });
+        await pintarFb(); cargarCuentasFb(); pintarLista();
+      });
+      ov.querySelector("#ma-enlace-btn").onclick = async () => {
+        const caja = ov.querySelector("#ma-enlace");
+        try {
+          const r = await fetch(`${API_BASE}/api/ads/meta/enlace`, { headers: h }).then(x => x.json());
+          if (!r.url) return msg(r.error || "Error");
+          caja.innerHTML = `<div style="font-size:12px;color:var(--muted);margin-bottom:4px;">Envía este enlace a tu socio (vale 7 días). Lo abre, inicia sesión con su Facebook y acepta; no necesita cuenta en ProfitCOD. Después sus cuentas publicitarias te saldrán abajo.</div>
+            <div style="display:flex;gap:6px;"><input readonly value="${escapeHtml(r.url)}" style="${inp}font-size:12px;"><button id="ma-copiar" style="padding:0 12px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);cursor:pointer;font-weight:600;font-family:inherit;">Copiar</button></div>`;
+          caja.querySelector("#ma-copiar").onclick = async (ev) => {
+            try { await navigator.clipboard.writeText(r.url); ev.target.textContent = "✓ Copiado"; } catch { caja.querySelector("input").select(); }
+          };
+          // Mientras tanto, esperar a que el socio conecte
+          clearInterval(pollFb);
+          pollFb = setInterval(async () => {
+            if (!document.body.contains(ov)) return clearInterval(pollFb);
+            const e2 = await fetch(`${API_BASE}/api/ads/meta/oauth`, { headers: h }).then(x => x.json()).catch(() => null);
+            if (e2 && firmaAccesos(e2) !== firma) { clearInterval(pollFb); msg("✅ Tu socio ha conectado su Facebook.", true); await pintarFb(); cargarCuentasFb(); pintarLista(); }
+          }, 5000);
+        } catch { msg("Error de conexión"); }
       };
       return est;
     } catch { box.textContent = "No se pudo comprobar la conexión con Facebook."; return null; }
   };
-  pintarFb().then(est => { if (est?.conectado) cargarCuentasFb(); });
+  pintarFb().then(est => { if (est?.accesos?.length) cargarCuentasFb(); });
 
   ov.querySelector("#ma-buscar").onclick = async () => {
     const token = ov.querySelector("#ma-token").value.trim();
@@ -12476,8 +12514,10 @@ async function abrirMetaAuto() {
 
   ov.querySelector("#ma-guardar").onclick = async () => {
     const b = ov.querySelector("#ma-guardar");
+    const opt = ov.querySelector("#ma-cuenta").selectedOptions[0];
     const body = {
       facebook: modoFb,
+      acceso_id: modoFb ? (opt?.dataset.acceso || null) : null,
       token: modoFb ? "" : ov.querySelector("#ma-token").value.trim(),
       ad_account_id: ov.querySelector("#ma-cuenta").value,
       shop: ov.querySelector("#ma-tienda").value,

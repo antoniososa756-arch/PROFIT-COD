@@ -189,27 +189,44 @@ async function sincronizarTodas(dias = 2) {
 }
 
 // ── "Conectar con Facebook" (OAuth con la app de ProfitCOD) ────────────────
-// Una sola app (META_APP_ID / META_APP_SECRET en Render) para todos: el
-// usuario inicia sesión con su Facebook y ProfitCOD ve TODAS las cuentas
-// publicitarias a las que esa persona tiene acceso (de cualquier negocio).
-// Token de larga duración: ~60 días; al reconectar se renueva en todas sus
-// conexiones de origen 'facebook'. Mientras la app esté en desarrollo solo
-// funciona para personas con rol en la app (admin/desarrollador/tester);
-// para cualquier cliente hace falta el acceso avanzado a ads_read de Meta.
+// Una sola app (META_APP_ID / META_APP_SECRET en Render) para todos. Con
+// META_LOGIN_CONFIG_ID se usa el Inicio de sesión para empresas: token de
+// usuario del sistema del negocio del cliente, sin caducidad. Sin él, token
+// de persona de ~60 días.
+//
+// Una cuenta de ProfitCOD puede tener VARIOS accesos (meta_ads_accesos):
+// p. ej. el Facebook/negocio del dueño y el de su socio, que no pueden darse
+// permisos entre ellos. Cada conexión cuenta->tienda guarda con qué acceso
+// se hizo (acceso_id) y al reconectar ese acceso se renueva en sus
+// conexiones. El socio conecta el suyo con un enlace (7 días) sin entrar en
+// ProfitCOD. Mientras la app esté en desarrollo solo funciona para personas
+// con rol en la app; para cualquier cliente hace falta el acceso avanzado.
 const jwt = require("jsonwebtoken");
 const REDIRECT = process.env.META_REDIRECT_URI || "https://profitcod.com/api/meta-oauth/callback";
 
 async function ensureTablaOauth() {
   await ensureTabla();
   if (global.__metaAdsOauth) return;
-  await db.run(`CREATE TABLE IF NOT EXISTS meta_ads_oauth (
-    user_id INTEGER PRIMARY KEY,
+  await db.run(`ALTER TABLE meta_ads_cuentas ADD COLUMN IF NOT EXISTS origen TEXT`);
+  await db.run(`ALTER TABLE meta_ads_cuentas ADD COLUMN IF NOT EXISTS acceso_id INTEGER`);
+  await db.run(`CREATE TABLE IF NOT EXISTS meta_ads_accesos (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    clave TEXT NOT NULL,
+    nombre TEXT,
     token_cifrado TEXT NOT NULL,
     expira TEXT,
-    fb_nombre TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    UNIQUE (user_id, clave)
   )`);
-  await db.run(`ALTER TABLE meta_ads_cuentas ADD COLUMN IF NOT EXISTS origen TEXT`);
+  // Paso del acceso único anterior (meta_ads_oauth) a la tabla de accesos
+  await db.run(`CREATE TABLE IF NOT EXISTS meta_ads_oauth (user_id INTEGER PRIMARY KEY, token_cifrado TEXT NOT NULL, expira TEXT, fb_nombre TEXT, updated_at TEXT)`);
+  await db.run(`INSERT INTO meta_ads_accesos (user_id, clave, nombre, token_cifrado, expira, updated_at)
+    SELECT user_id, 'antiguo', fb_nombre, token_cifrado, expira, updated_at FROM meta_ads_oauth
+    ON CONFLICT (user_id, clave) DO NOTHING`);
+  await db.run(`DELETE FROM meta_ads_oauth`);
+  await db.run(`UPDATE meta_ads_cuentas c SET acceso_id = a.id FROM meta_ads_accesos a
+    WHERE c.acceso_id IS NULL AND c.origen = 'facebook' AND a.user_id = c.user_id AND a.clave = 'antiguo'`);
   global.__metaAdsOauth = true;
 }
 
@@ -217,8 +234,10 @@ function oauthConfigurado() {
   return !!(process.env.META_APP_ID && process.env.META_APP_SECRET);
 }
 
-function oauthUrl(userId) {
-  const state = jwt.sign({ uid: userId, p: "meta-ads" }, process.env.JWT_SECRET, { expiresIn: "15m" });
+// reconectar: id del acceso a renovar (su botón Reconectar); sin él, se añade
+// o renueva el acceso de quien inicie sesión.
+function oauthUrl(userId, reconectar = null) {
+  const state = jwt.sign({ uid: userId, p: "meta-ads", r: reconectar || undefined }, process.env.JWT_SECRET, { expiresIn: "30m" });
   const u = new URL(`https://www.facebook.com/${process.env.META_API_VERSION || "v24.0"}/dialog/oauth`);
   u.searchParams.set("client_id", process.env.META_APP_ID);
   u.searchParams.set("redirect_uri", REDIRECT);
@@ -233,12 +252,26 @@ function oauthUrl(userId) {
   return u.toString();
 }
 
+// Enlace para un socio: abre Facebook y deja su acceso en esta cuenta
+function enlaceSocio(userId) {
+  const k = jwt.sign({ uid: userId, p: "meta-enlace" }, process.env.JWT_SECRET, { expiresIn: "7d" });
+  return `${new URL(REDIRECT).origin}/api/meta-oauth/start?k=${encodeURIComponent(k)}`;
+}
+// GET /api/meta-oauth/start?k=... (sin auth)
+function oauthStart(req, res) {
+  let st;
+  try { st = jwt.verify(String(req.query.k || ""), process.env.JWT_SECRET); } catch { st = null; }
+  if (!st || st.p !== "meta-enlace" || !st.uid) return res.type("html").send(paginaCierre(false, "Este enlace ha caducado. Pide uno nuevo a quien te lo envió."));
+  if (!oauthConfigurado()) return res.type("html").send(paginaCierre(false, "La conexión con Facebook no está disponible ahora mismo."));
+  res.redirect(oauthUrl(st.uid));
+}
+
 function paginaCierre(ok, texto) {
   const datos = JSON.stringify({ tipo: "meta-oauth", ok, texto });
-  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>ProfitCOD</title></head>
-<body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:90vh;text-align:center;">
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ProfitCOD</title></head>
+<body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:90vh;text-align:center;padding:20px;">
 <div><div style="font-size:40px;">${ok ? "✅" : "⚠️"}</div><p>${texto.replace(/</g, "&lt;")}</p><p style="color:#888;font-size:13px;">Puedes cerrar esta ventana.</p></div>
-<script>try{window.opener&&window.opener.postMessage(${datos.replace(/</g, "\\u003c")},location.origin);}catch(e){}setTimeout(function(){window.close();},${ok ? 1200 : 6000});</script>
+<script>try{window.opener&&window.opener.postMessage(${datos.replace(/</g, "\\u003c")},location.origin);}catch(e){}if(window.opener)setTimeout(function(){window.close();},${ok ? 1200 : 6000});</script>
 </body></html>`;
 }
 
@@ -254,8 +287,7 @@ async function oauthCallback(req, res) {
       client_id: process.env.META_APP_ID, client_secret: process.env.META_APP_SECRET,
       redirect_uri: REDIRECT, code: String(req.query.code || ""),
     });
-    // Inicio de sesión para empresas (META_LOGIN_CONFIG_ID, token de usuario
-    // del sistema): el código ya da un token que no caduca, no se canjea.
+    // Inicio de sesión para empresas: el código ya da un token sin caducidad.
     // Inicio de sesión normal: se canjea por uno de ~60 días.
     let token = corto.access_token, expira = corto.expires_in ? new Date(Date.now() + corto.expires_in * 1000).toISOString() : null;
     if (!process.env.META_LOGIN_CONFIG_ID) {
@@ -266,17 +298,40 @@ async function oauthCallback(req, res) {
       token = largo.access_token || token;
       expira = largo.expires_in ? new Date(Date.now() + largo.expires_in * 1000).toISOString() : null;
     }
-    let nombre = null;
-    try { nombre = (await graph("me", token, { fields: "name" })).name || null; } catch {}
+    // Quién es: negocio del cliente (token de empresa) o persona
+    let me = {};
+    try { me = await graph("me", token, { fields: "id,name,client_business_id" }); }
+    catch { try { me = await graph("me", token, { fields: "id,name" }); } catch {} }
+    let nombre = me.name || null;
+    if (me.client_business_id) {
+      try { nombre = (await graph(me.client_business_id, token, { fields: "name" })).name || nombre; } catch {}
+    }
+    const clave = me.client_business_id ? `negocio:${me.client_business_id}` : (me.id ? `persona:${me.id}` : `x:${Date.now()}`);
     await ensureTablaOauth();
     const cif = cifrar(token);
-    await db.run(
-      `INSERT INTO meta_ads_oauth (user_id, token_cifrado, expira, fb_nombre, updated_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT (user_id) DO UPDATE SET token_cifrado = EXCLUDED.token_cifrado, expira = EXCLUDED.expira, fb_nombre = EXCLUDED.fb_nombre, updated_at = EXCLUDED.updated_at`,
-      [st.uid, cif, expira, nombre, new Date().toISOString()]);
-    // Renovar el token en las conexiones ya hechas con Facebook
-    await db.run("UPDATE meta_ads_cuentas SET token_cifrado = ?, last_error = NULL WHERE user_id = ? AND origen = 'facebook'", [cif, st.uid]);
-    return res.send(paginaCierre(true, `Conectado con Facebook${nombre ? " como " + nombre : ""}.`));
+    const ahora = new Date().toISOString();
+    let acceso = null;
+    const reconectar = parseInt(st.r) || 0;
+    if (reconectar) acceso = await db.get("SELECT id FROM meta_ads_accesos WHERE id = ? AND user_id = ?", [reconectar, st.uid]);
+    const mismo = await db.get("SELECT id FROM meta_ads_accesos WHERE user_id = ? AND clave = ?", [st.uid, clave]);
+    if (acceso && mismo && mismo.id !== acceso.id) {
+      // Ya había otro acceso con esta misma clave: se juntan en él
+      await db.run("UPDATE meta_ads_cuentas SET acceso_id = ? WHERE acceso_id = ?", [mismo.id, acceso.id]);
+      await db.run("DELETE FROM meta_ads_accesos WHERE id = ?", [acceso.id]);
+      acceso = mismo;
+    }
+    acceso = acceso || mismo;
+    if (acceso) {
+      await db.run("UPDATE meta_ads_accesos SET clave = ?, nombre = ?, token_cifrado = ?, expira = ?, updated_at = ? WHERE id = ?",
+        [clave, nombre, cif, expira, ahora, acceso.id]);
+    } else {
+      acceso = await db.get(
+        `INSERT INTO meta_ads_accesos (user_id, clave, nombre, token_cifrado, expira, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+        [st.uid, clave, nombre, cif, expira, ahora]);
+    }
+    // Renovar el token en las conexiones hechas con este acceso
+    await db.run("UPDATE meta_ads_cuentas SET token_cifrado = ?, last_error = NULL WHERE acceso_id = ?", [cif, acceso.id]);
+    return res.send(paginaCierre(true, `Conectado con Facebook${nombre ? " (" + nombre + ")" : ""}. Ya puedes cerrar esta ventana.`));
   } catch (e) {
     console.error("[META ADS] OAuth:", e.message);
     return res.send(paginaCierre(false, e.message || "No se pudo conectar con Facebook."));
@@ -285,14 +340,35 @@ async function oauthCallback(req, res) {
 
 async function estadoOauth(userId) {
   await ensureTablaOauth();
-  const r = await db.get("SELECT expira, fb_nombre, updated_at FROM meta_ads_oauth WHERE user_id = ?", [userId]);
-  return { configurado: oauthConfigurado(), conectado: !!r, nombre: r?.fb_nombre || null, expira: r?.expira || null, actualizado: r?.updated_at || null };
+  const accesos = await db.all("SELECT id, nombre, expira, updated_at FROM meta_ads_accesos WHERE user_id = ? ORDER BY id", [userId]);
+  return { configurado: oauthConfigurado(), accesos: accesos || [] };
 }
-async function tokenFacebook(userId) {
+async function tokenAcceso(userId, accesoId) {
   await ensureTablaOauth();
-  const r = await db.get("SELECT token_cifrado FROM meta_ads_oauth WHERE user_id = ?", [userId]);
+  const r = await db.get("SELECT token_cifrado FROM meta_ads_accesos WHERE id = ? AND user_id = ?", [accesoId, userId]);
   return r ? descifrar(r.token_cifrado) : null;
+}
+// Cuentas publicitarias de todos los accesos (sin repetir), con su acceso
+async function cuentasDeAccesos(userId) {
+  await ensureTablaOauth();
+  const accesos = await db.all("SELECT id, nombre, token_cifrado FROM meta_ads_accesos WHERE user_id = ? ORDER BY id", [userId]);
+  const vistas = new Set(), out = [], errores = [];
+  for (const a of accesos) {
+    try {
+      for (const c of await cuentasDelToken(descifrar(a.token_cifrado))) {
+        if (vistas.has(c.id)) continue;
+        vistas.add(c.id);
+        out.push({ ...c, acceso_id: a.id, acceso_nombre: a.nombre });
+      }
+    } catch (e) { errores.push(`${a.nombre || "Acceso " + a.id}: ${e.message}`); }
+  }
+  return { cuentas: out, errores };
+}
+async function quitarAcceso(userId, accesoId) {
+  await ensureTablaOauth();
+  await db.run("DELETE FROM meta_ads_cuentas WHERE user_id = ? AND acceso_id = ?", [userId, accesoId]);
+  await db.run("DELETE FROM meta_ads_accesos WHERE user_id = ? AND id = ?", [userId, accesoId]);
 }
 
 module.exports = { ensureTabla, ensureTablaOauth, normalizarCuenta, cuentasDelToken, infoCuenta, sincronizarUsuario, sincronizarTodas, cifrar,
-  oauthConfigurado, oauthUrl, oauthCallback, estadoOauth, tokenFacebook };
+  oauthConfigurado, oauthUrl, oauthCallback, oauthStart, enlaceSocio, estadoOauth, tokenAcceso, cuentasDeAccesos, quitarAcceso };

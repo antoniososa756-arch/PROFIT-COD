@@ -47,28 +47,50 @@ router.get("/meta/conexiones", auth, async (req, res) => {
   try {
     await meta.ensureTablaOauth();
     const rows = await db.all(
-      `SELECT id, ad_account_id, nombre, moneda, shop_domain, filtro_campana, last_sync, last_error, origen
+      `SELECT id, ad_account_id, nombre, moneda, shop_domain, filtro_campana, last_sync, last_error, origen,
+              (SELECT a.nombre FROM meta_ads_accesos a WHERE a.id = meta_ads_cuentas.acceso_id) AS acceso_nombre
        FROM meta_ads_cuentas WHERE user_id = ? ORDER BY shop_domain, id`, [req.user.id]);
     res.json(rows || []);
   } catch (e) { res.status(500).json({ error: "Error BD" }); }
 });
 
-// Token a usar: el de "Conectar con Facebook" (facebook: true) o uno pegado
+// Token a usar: el de un acceso de Facebook (facebook: true + acceso_id) o uno pegado
 async function tokenDe(req) {
-  if (req.body?.facebook) return (await meta.tokenFacebook(req.user.id)) || "";
+  if (req.body?.facebook) return (await meta.tokenAcceso(req.user.id, parseInt(req.body?.acceso_id) || 0)) || "";
   return String(req.body?.token || "").trim();
 }
 
-// Estado de "Conectar con Facebook" + enlace para conectar/reconectar
+// Accesos de Facebook de la cuenta + enlaces para conectar uno nuevo o reconectar cada uno
 router.get("/meta/oauth", auth, async (req, res) => {
   try {
     const est = await meta.estadoOauth(req.user.id);
-    if (est.configurado) est.url = meta.oauthUrl(req.user.id);
+    if (est.configurado) {
+      est.url = meta.oauthUrl(req.user.id);
+      est.accesos = est.accesos.map(a => ({ ...a, url_reconectar: meta.oauthUrl(req.user.id, a.id) }));
+    }
     res.json(est);
   } catch (e) { res.status(500).json({ error: "Error" }); }
 });
 
-// Cuentas publicitarias que ve un código de acceso (o la cuenta de Facebook conectada)
+// Enlace (7 días) para que un socio conecte su Facebook a esta cuenta
+router.get("/meta/enlace", auth, async (req, res) => {
+  if (!meta.oauthConfigurado()) return res.status(400).json({ error: "Conectar con Facebook no está activado" });
+  res.json({ url: meta.enlaceSocio(req.user.id) });
+});
+
+// Quitar un acceso de Facebook (y las conexiones hechas con él)
+router.delete("/meta/accesos/:id", auth, async (req, res) => {
+  try { await meta.quitarAcceso(req.user.id, parseInt(req.params.id) || 0); res.json({ ok: true }); }
+  catch (e) { res.status(500).json({ error: "Error BD" }); }
+});
+
+// Cuentas publicitarias de todos los accesos de Facebook
+router.get("/meta/cuentas-facebook", auth, async (req, res) => {
+  try { res.json(await meta.cuentasDeAccesos(req.user.id)); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Cuentas publicitarias que ve un código de acceso pegado
 router.post("/meta/cuentas", auth, async (req, res) => {
   const token = await tokenDe(req);
   if (token.length < 20) return res.status(400).json({ error: "Pega el código de acceso de Meta" });
@@ -99,9 +121,10 @@ router.post("/meta/conexiones", auth, async (req, res) => {
       [req.user.id, cuenta, dominio, (filtro || "").toLowerCase()]);
     if (dup) return res.status(409).json({ error: "Esa cuenta ya está conectada a esta tienda con el mismo filtro" });
     await db.run(
-      `INSERT INTO meta_ads_cuentas (user_id, ad_account_id, nombre, moneda, token_cifrado, shop_domain, filtro_campana, created_at, origen)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [req.user.id, cuenta, info.name || null, info.currency || null, meta.cifrar(token), dominio, filtro, new Date().toISOString(), origen]);
+      `INSERT INTO meta_ads_cuentas (user_id, ad_account_id, nombre, moneda, token_cifrado, shop_domain, filtro_campana, created_at, origen, acceso_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [req.user.id, cuenta, info.name || null, info.currency || null, meta.cifrar(token), dominio, filtro, new Date().toISOString(), origen,
+       req.body?.facebook ? (parseInt(req.body?.acceso_id) || null) : null]);
     // Histórico de 90 días en segundo plano
     meta.sincronizarUsuario(req.user.id, 90).catch(e => console.error("[META ADS] histórico:", e.message));
     res.json({ ok: true, nombre: info.name, moneda: info.currency });
