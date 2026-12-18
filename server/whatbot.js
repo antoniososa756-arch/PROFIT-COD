@@ -22,7 +22,7 @@ const { cifrar, descifrar } = require("./incidencias-mrw");
 
 const VERSION = process.env.META_API_VERSION || "v24.0";
 const API = `https://graph.facebook.com/${VERSION}`;
-const CONFIG_ID = process.env.META_WA_CONFIG_ID || "1178363238018862";
+const CONFIG_ID = process.env.META_WA_CONFIG_ID || "1690609719179182";
 const VERIFY_TOKEN = process.env.WA_VERIFY_TOKEN || "profitcod_whatbot_webhook";
 
 let tablasListas = false;
