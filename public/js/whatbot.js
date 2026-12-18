@@ -593,14 +593,14 @@
 // =====================================================================
 (function () {
   const PESTANAS = [
-    { id: "respuestas", icono: "💬", titulo: "Respuestas automáticas", desc: "Contesta solo cuando el cliente escribe ciertas palabras (hola, precio, envío…).",
+    { id: "respuestas", icono: "💬", titulo: "Respuestas automáticas", desc: "Lo que contesta el bot cuando el cliente pulsa uno de los botones de tus templates (por ejemplo, PEDIDO CORRECTO).",
       vacio: "Aún no tienes respuestas automáticas.", boton: "+ Nueva respuesta automática" },
-    { id: "templates-auto", icono: "📨", titulo: "Templates automáticos", desc: "Plantillas que se envían solas según el estado del pedido (nuevo, enviado, en reparto…).",
+    { id: "templates-auto", icono: "📨", titulo: "Templates automáticos", desc: "Plantillas que se envían solas según la condición que elijas: creación del pedido, número de seguimiento asignado…",
       vacio: "Aún no tienes templates automáticos.", boton: "+ Nuevo template automático" },
-    { id: "templates-resp", icono: "🗂️", titulo: "Templates respuestas", desc: "Respuestas guardadas para usarlas en el chat con un clic (escribiendo /).",
-      vacio: "Aún no tienes templates de respuesta.", boton: "+ Nuevo template de respuesta" },
-    { id: "webhook", icono: "🔗", titulo: "Webhook Workflows", desc: "Recibe datos de otras apps (Shopify, formularios…) por webhook y lanza flujos de mensajes.",
-      vacio: "Aún no tienes workflows por webhook.", boton: "+ Nuevo workflow" },
+    { id: "templates-resp", icono: "🗂️", titulo: "Templates respuestas", desc: "Plantillas aprobadas por Meta para escribir a un cliente cuando han pasado más de 24 h desde su último mensaje.",
+      vacio: "Aún no tienes templates de respuesta.", ayuda: "<b>Regla de las 24 horas de Meta:</b> cuando pasan más de 24 h desde el último mensaje del cliente, WhatsApp solo deja escribirle con <b>templates aprobados</b>. Úsalos para retomar la conversación con tu cliente pasado ese plazo; en cuanto te conteste, vuelves a poder escribirle libremente durante otras 24 h.", boton: "+ Nuevo template de respuesta" },
+    { id: "webhook", icono: "🔗", titulo: "Webhook de Shopify", desc: "Sincroniza el chat con tu tienda Shopify: los pedidos que entran lanzan el flujo de mensajes.",
+      vacio: "Aún no has configurado el webhook de Shopify.", boton: "+ Configurar webhook" },
   ];
 
   function estilos() {
@@ -650,7 +650,7 @@
           </div>
           <div class="wba-panel">
             <div class="wba-cab"><h3>${p.icono} ${p.titulo}</h3><button class="wba-nuevo" id="wba-nuevo">${p.boton}</button></div>
-            <div class="wba-vacio"><div>${p.icono}</div><b style="color:inherit">${p.vacio}</b><span>${p.desc}</span><span style="color:#0ea5e9;font-weight:600;font-size:12.5px">En construcción · solo visible para el administrador</span></div>
+            ${p.ayuda ? `<div style="margin:16px 20px 0;padding:12px 14px;border-radius:10px;background:#f0f9ff;border:1px solid #bae6fd;color:#0c4a6e;font-size:13px;line-height:1.55">ℹ️ ${p.ayuda}</div>` : ""}<div class="wba-vacio"><div>${p.icono}</div><b style="color:inherit">${p.vacio}</b><span>${p.desc}</span><span style="color:#0ea5e9;font-weight:600;font-size:12.5px">En construcción · solo visible para el administrador</span></div>
           </div>
         </div>`;
     };
