@@ -12562,6 +12562,37 @@ async function cargarTiendasAds() {
     : `<option value="">Sin tiendas este mes</option>`;
   if (previo && stores.some(s => s.domain === previo)) sel.value = previo;
   if (!stores.length) { const w = document.getElementById("ads-table-wrap"); if (w) w.innerHTML = ""; }
+  pintarChipsTiendasAds(stores);
+}
+
+// Las tiendas como botones siempre visibles debajo de los filtros (en vez de
+// tener que abrir el desplegable). El <select> sigue existiendo, oculto: el
+// resto del código lee su valor.
+function pintarChipsTiendasAds(stores) {
+  const sel = document.getElementById("ads-shop-sel");
+  if (!sel) return;
+  sel.style.display = "none";
+  let box = document.getElementById("ads-shop-chips");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "ads-shop-chips";
+    box.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin:-6px 0 18px;";
+    sel.parentElement.insertAdjacentElement("afterend", box);
+  }
+  const pintar = () => {
+    box.innerHTML = stores.length ? stores.map(st => {
+      const activa = st.domain === sel.value;
+      return `<button type="button" data-dom="${escapeHtml(st.domain)}" style="padding:8px 16px;border-radius:999px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;transition:all .12s;
+        border:1.5px solid ${activa ? "#16a34a" : "var(--border)"};background:${activa ? "#16a34a" : "var(--card)"};color:${activa ? "#fff" : "var(--text)"};">${escapeHtml(shopLabel(st))}</button>`;
+    }).join("") : `<span style="color:var(--muted);font-size:13px;">Sin tiendas este mes</span>`;
+    box.querySelectorAll("[data-dom]").forEach(b => b.onclick = () => {
+      if (sel.value === b.dataset.dom) return;
+      sel.value = b.dataset.dom;
+      pintar();
+      sel.dispatchEvent(new Event("change"));
+    });
+  };
+  pintar();
 }
 function iniciarSelectorTiendasAds() {
   cargarTiendasAds().then(loadAdsTable);
