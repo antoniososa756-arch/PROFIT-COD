@@ -2798,7 +2798,15 @@ function uiEntrada(el) {
 // SELECTOR DE APP: PROFITCOD / WHATBOT
 // WhatBot solo lo ve el admin (en construccion); el resto ve un aviso.
 // =========================
+// El chat de WhatBot pone estilos en linea a cardBox; se quitan al salir
+function limpiarCajaWhatbot(box) {
+  if (!box || !box.dataset.wb) return;
+  delete box.dataset.wb;
+  box.style.padding = ""; box.style.border = ""; box.style.background = "";
+}
+
 function marcarApp(app) {
+  if (app === "profitcod") limpiarCajaWhatbot(document.getElementById("cardBox"));
   document.getElementById("appsw-profitcod")?.classList.toggle("activo", app === "profitcod");
   document.getElementById("appsw-whatbot")?.classList.toggle("activo", app === "whatbot");
   document.body.classList.toggle("app-whatbot", app === "whatbot");
@@ -2841,8 +2849,13 @@ function abrirWhatbot(sec) {
   if (s) s.textContent = info.sub;
   if (c) c.textContent = info.titulo;
   const box = document.getElementById("cardBox");
-  if (box) {
+  if (box && sec === "chat" && typeof window.wbRenderChat === "function") {
     uiEntrada(box);
+    box.dataset.wb = "1";
+    window.wbRenderChat(box);
+  } else if (box) {
+    uiEntrada(box);
+    limpiarCajaWhatbot(box);
     box.className = "card";
     box.innerHTML = `
       <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:72px 24px;text-align:center;gap:14px;">

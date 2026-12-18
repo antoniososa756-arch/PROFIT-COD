@@ -1,0 +1,432 @@
+// =====================================================================
+// WHATBOT — Chat (bandeja de WhatsApp)
+// Primera version solo de interfaz: usa conversaciones de EJEMPLO
+// guardadas en memoria. Cuando se conecte la API de WhatsApp (Cloud API)
+// los datos vendran del servidor y el envio sera real.
+// =====================================================================
+(function () {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const COLORES = ["#0ea5e9", "#8b5cf6", "#f59e0b", "#10b981", "#ef4444", "#ec4899", "#14b8a6", "#6366f1"];
+  const colorDe = (s) => COLORES[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORES.length];
+  const iniciales = (n) => String(n).trim().split(/\s+/).slice(0, 2).map((p) => p[0] || "").join("").toUpperCase();
+  const hora = (d) => new Date(d).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+  const fecha = (d) => new Date(d).toLocaleString("es-ES", { day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+  // ---------------- Datos de ejemplo ----------------
+  const hoy = new Date();
+  const t = (h, m) => { const d = new Date(hoy); d.setHours(h, m, 0, 0); return d.toISOString(); };
+  const PLANTILLA_CONFIRMACION = {
+    texto: "📦 *Confirma tu pedido*\n\n–*Nombre:* Lucía Romero\n–*Dirección:* Calle Mayor 12, 3ºB\n–*Código postal:* 28013\n–*Teléfono de contacto:* +34 600 111 222\n\n✏️ Si necesitas modificar algo, escríbenos por este chat antes de que enviemos tu paquete.\n\n✅ Si todos los datos son correctos, pulsa *PEDIDO CORRECTO*.\n\n🚚 ¡Pronto recibirás el número de seguimiento para rastrear tu pedido!",
+    botones: ["PEDIDO CORRECTO"],
+  };
+
+  const chats = [
+    {
+      id: 1, nombre: "Lucía Romero", tel: "+34 600 111 222", tienda: "AURA", etiqueta: "confirmación", noLeidos: 0,
+      desde: t(12, 1), ultimaVez: t(20, 23), idioma: "Español", pais: "España", zona: "+01:00", email: "", estadoBot: "activo",
+      mensajes: [
+        { de: "bot", tipo: "plantilla", ...PLANTILLA_CONFIRMACION, at: t(12, 1), por: "Automatización", leido: true },
+        { de: "cliente", texto: "Mandadme la talla 42, la 40 me queda pequeña", at: t(13, 57) },
+        { de: "agente", texto: "Vale, te cambiamos a la 42 y te llega el lunes", cita: "Mandadme la talla 42, la 40 me queda pequeña", at: t(20, 10), por: "Admin", leido: true },
+        { de: "cliente", texto: "Ok gracias", at: t(20, 23) },
+      ],
+    },
+    {
+      id: 2, nombre: "Andrés Gil", tel: "+34 611 222 333", tienda: "ZAHURU", etiqueta: "confirmación", noLeidos: 1,
+      desde: t(9, 40), ultimaVez: t(20, 7), idioma: "Español", pais: "España", zona: "+01:00", email: "andres@ejemplo.com", estadoBot: "activo",
+      mensajes: [
+        { de: "bot", tipo: "plantilla", ...PLANTILLA_CONFIRMACION, at: t(9, 40), por: "Automatización", leido: true },
+        { de: "cliente", texto: "Muy bien, muchísimas gracias 😊", at: t(20, 7) },
+      ],
+    },
+    {
+      id: 3, nombre: "Marta Delgado", tel: "+34 622 333 444", tienda: "AURA", etiqueta: "incidencia", noLeidos: 1,
+      desde: t(10, 5), ultimaVez: t(19, 49), idioma: "Español", pais: "España", zona: "+01:00", email: "", estadoBot: "pausado",
+      mensajes: [
+        { de: "bot", texto: "Hola Marta 👋 El repartidor no pudo entregar tu pedido. ¿Cuándo te viene bien que vuelva a pasar?", at: t(10, 5), por: "Automatización", leido: true },
+        { de: "cliente", texto: "Mañana por la tarde estoy en casa", at: t(19, 40) },
+        { de: "cliente", texto: "Sí", at: t(19, 49) },
+      ],
+    },
+    {
+      id: 4, nombre: "Javier Ortega", tel: "+34 633 444 555", tienda: "CLAUCIN", etiqueta: "", noLeidos: 0,
+      desde: t(8, 30), ultimaVez: t(19, 39), idioma: "Español", pais: "España", zona: "+01:00", email: "", estadoBot: "activo",
+      mensajes: [
+        { de: "bot", texto: "🚚 Tu pedido ya está en camino. Número de seguimiento: 0263 1234 5678", at: t(8, 30), por: "Automatización", leido: true },
+        { de: "cliente", texto: "Muchísimas gracias, esto nos alegra el día", at: t(19, 39) },
+      ],
+    },
+    {
+      id: 5, nombre: "Sara Medina", tel: "+34 644 555 666", tienda: "ZAHURU", etiqueta: "confirmación", noLeidos: 1,
+      desde: t(11, 15), ultimaVez: t(19, 20), idioma: "Español", pais: "España", zona: "+01:00", email: "", estadoBot: "activo",
+      mensajes: [
+        { de: "bot", tipo: "plantilla", ...PLANTILLA_CONFIRMACION, at: t(11, 15), por: "Automatización", leido: true },
+        { de: "cliente", texto: "Vale gracias", at: t(19, 20) },
+      ],
+    },
+  ];
+
+  // ---------------- Estado ----------------
+  const st = { activo: chats[0].id, busqueda: "", modo: "responder", filtro: "todos" };
+  const chatActivo = () => chats.find((c) => c.id === st.activo) || chats[0];
+  const ultimo = (c) => c.mensajes[c.mensajes.length - 1];
+
+  // ---------------- Estilos (una sola vez) ----------------
+  function estilos() {
+    if (document.getElementById("wb-chat-css")) return;
+    const s = document.createElement("style");
+    s.id = "wb-chat-css";
+    s.textContent = `
+      .wb-chat{display:grid;grid-template-columns:330px minmax(0,1fr) 320px;height:calc(100vh - 150px);min-height:520px;border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#fff;color:#1f2937}
+      body.dark .wb-chat{background:var(--card);color:var(--text)}
+      .wb-col{display:flex;flex-direction:column;min-height:0;min-width:0}
+      .wb-lista{border-right:1px solid var(--border);background:#f8fbfe}
+      body.dark .wb-lista{background:transparent}
+      .wb-lista-top{padding:12px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--border)}
+      .wb-tit{font-size:15px;font-weight:800;display:flex;align-items:center;gap:8px}
+      .wb-tit span{font-size:11px;font-weight:700;background:#e0f2fe;color:#0369a1;border-radius:999px;padding:2px 8px}
+      .wb-buscar{display:flex;gap:6px}
+      .wb-buscar input{flex:1;min-width:0;height:36px;border:1px solid var(--border);border-radius:9px;padding:0 11px;font:inherit;font-size:13px}
+      .wb-ibtn{width:36px;height:36px;flex-shrink:0;border-radius:9px;border:1px solid var(--border);background:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#0284c7}
+      .wb-ibtn:hover{background:#e0f2fe}
+      .wb-ibtn.lleno{background:#0ea5e9;border-color:#0ea5e9;color:#fff}
+      .wb-ibtn svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+      .wb-filtros{display:flex;gap:6px;flex-wrap:wrap}
+      .wb-filtro{border:1px solid var(--border);background:#fff;border-radius:999px;padding:4px 11px;font:inherit;font-size:12px;font-weight:600;color:#4b5563;cursor:pointer}
+      .wb-filtro.activo{background:#0ea5e9;border-color:#0ea5e9;color:#fff}
+      .wb-items{flex:1;overflow-y:auto}
+      .wb-item{display:flex;gap:11px;padding:12px;border-bottom:1px solid var(--border);cursor:pointer;position:relative}
+      .wb-item:hover{background:#f0f9ff}
+      .wb-item.activo{background:#e0f2fe}
+      .wb-item.activo::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:#0ea5e9}
+      .wb-av{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;color:#fff;flex-shrink:0;position:relative}
+      .wb-av .wa{position:absolute;right:-2px;bottom:-2px;width:16px;height:16px;border-radius:50%;background:#25d366;border:2px solid #fff;display:flex;align-items:center;justify-content:center}
+      .wb-av .wa svg{width:8px;height:8px;fill:#fff}
+      .wb-item-cuerpo{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+      .wb-fila{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      .wb-nombre{font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .wb-hora{font-size:11px;color:#6b7280;white-space:nowrap;display:flex;align-items:center;gap:5px}
+      .wb-badge{background:#0ea5e9;color:#fff;border-radius:999px;font-size:10px;font-weight:800;min-width:17px;height:17px;display:inline-flex;align-items:center;justify-content:center;padding:0 5px}
+      .wb-prev{font-size:12.5px;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .wb-prev.nuevo{color:#0284c7;font-weight:600}
+      .wb-meta{font-size:11px;color:#9ca3af;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+      .wb-tag{font-size:10.5px;font-weight:700;border-radius:6px;padding:1px 7px;background:#dcfce7;color:#15803d}
+      .wb-tag.incidencia{background:#fee2e2;color:#b91c1c}
+      .wb-tienda{font-size:10.5px;font-weight:700;border-radius:6px;padding:1px 7px;background:#f1f5f9;color:#475569}
+
+      .wb-conv{background:#f4f9fd}
+      body.dark .wb-conv{background:transparent}
+      .wb-cab{display:flex;align-items:center;gap:12px;padding:12px 16px;background:#fff;border-bottom:1px solid var(--border)}
+      body.dark .wb-cab{background:var(--card)}
+      .wb-cab-nombre{font-size:15px;font-weight:800}
+      .wb-cab-tel{font-size:12px;color:#6b7280}
+      .wb-cab-acc{margin-left:auto;display:flex;gap:6px}
+      .wb-info{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:#fff;border-bottom:1px solid var(--border)}
+      body.dark .wb-info{background:var(--card)}
+      .wb-info div{padding:8px 14px;border-right:1px solid var(--border);min-width:0}
+      .wb-info div:last-child{border-right:none}
+      .wb-info small{display:block;font-size:10.5px;color:#6b7280}
+      .wb-info b{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .wb-msgs{flex:1;overflow-y:auto;padding:18px 22px;display:flex;flex-direction:column;gap:12px}
+      .wb-dia{align-self:center;font-size:11px;font-weight:700;color:#6b7280;background:#fff;border:1px solid var(--border);border-radius:999px;padding:3px 12px}
+      .wb-msg{max-width:min(520px,78%);display:flex;flex-direction:column;gap:4px}
+      .wb-msg.in{align-self:flex-start}
+      .wb-msg.out{align-self:flex-end;align-items:flex-end}
+      .wb-burbuja{padding:10px 13px;border-radius:14px;font-size:13.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+      .wb-msg.in .wb-burbuja{background:#fff;border:1px solid #e5eef5;border-top-left-radius:4px}
+      .wb-msg.out .wb-burbuja{background:#e0f2fe;border:1px solid #bae6fd;border-top-right-radius:4px}
+      .wb-msg.nota .wb-burbuja{background:#fef9c3;border:1px dashed #facc15}
+      body.dark .wb-msg.in .wb-burbuja{background:#1f2937;border-color:#374151}
+      body.dark .wb-msg.out .wb-burbuja{background:#0c4a6e;border-color:#075985}
+      .wb-cita{border-left:3px solid #0ea5e9;background:rgba(255,255,255,.7);border-radius:6px;padding:5px 9px;margin-bottom:6px;font-size:12px;color:#475569}
+      .wb-cita b{display:block;color:#0284c7;font-size:11.5px}
+      .wb-botones{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+      .wb-botones span{display:block;text-align:center;background:#fff;border:1px solid #bae6fd;border-radius:9px;padding:7px;color:#0284c7;font-weight:700;font-size:12.5px}
+      .wb-pie{font-size:10.5px;color:#9ca3af;display:flex;gap:6px;align-items:center}
+      .wb-pie .vist{color:#0ea5e9;font-weight:800}
+      .wb-composer{background:#fff;border-top:1px solid var(--border);padding:8px 14px 12px}
+      body.dark .wb-composer{background:var(--card)}
+      .wb-tabs{display:flex;gap:16px;margin-bottom:8px}
+      .wb-tab{border:none;background:none;font:inherit;font-size:13px;font-weight:700;color:#6b7280;padding:4px 2px;cursor:pointer;border-bottom:2px solid transparent}
+      .wb-tab.activo{color:#0284c7;border-bottom-color:#0ea5e9}
+      .wb-tab.nota.activo{color:#a16207;border-bottom-color:#facc15}
+      .wb-escribir{display:flex;align-items:flex-end;gap:8px;border:1px solid var(--border);border-radius:14px;padding:6px 6px 6px 10px}
+      .wb-escribir.nota{background:#fefce8;border-color:#fde68a}
+      .wb-escribir textarea{flex:1;border:none !important;background:transparent !important;resize:none;font:inherit;font-size:13.5px;min-height:24px;max-height:140px;padding:7px 4px;outline:none;box-shadow:none !important}
+      .wb-enviar{width:40px;height:40px;border-radius:50%;border:none;background:#0ea5e9;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0}
+      .wb-enviar:hover{background:#0284c7}
+      .wb-enviar svg{width:18px;height:18px;fill:currentColor}
+      .wb-mini{border:none;background:none;color:#6b7280;cursor:pointer;width:32px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:8px}
+      .wb-mini:hover{background:#f0f9ff;color:#0284c7}
+      .wb-mini svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+      .wb-acc{border-left:1px solid var(--border);background:#f8fbfe;overflow-y:auto;padding:12px;gap:12px}
+      body.dark .wb-acc{background:transparent}
+      .wb-acc-tit{font-size:15px;font-weight:800;padding:2px 2px 0}
+      .wb-caja{background:#fff;border:1px solid var(--border);border-radius:12px}
+      body.dark .wb-caja{background:var(--card)}
+      .wb-caja h4{margin:0;padding:11px 14px;font-size:13px;font-weight:800;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+      .wb-rapidas{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 10px}
+      .wb-rapida{display:flex;flex-direction:column;align-items:center;gap:5px;border:none;background:none;cursor:pointer;font:inherit;font-size:11px;color:#4b5563;text-align:center}
+      .wb-rapida i{width:44px;height:44px;border-radius:50%;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-style:normal;font-size:18px;background:#fff;transition:.15s}
+      .wb-rapida:hover i{border-color:#0ea5e9;background:#f0f9ff}
+      .wb-rapida.on i{background:#e0f2fe;border-color:#0ea5e9}
+      .wb-datos{padding:8px 14px 12px;display:flex;flex-direction:column;gap:8px}
+      .wb-dato{display:flex;justify-content:space-between;gap:10px;font-size:12px}
+      .wb-dato span{color:#6b7280;white-space:nowrap}
+      .wb-dato b{font-weight:600;text-align:right;min-width:0;overflow-wrap:anywhere}
+      .wb-verde{color:#16a34a}
+      .wb-aviso-demo{font-size:11.5px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:10px;padding:8px 10px;line-height:1.45}
+      .wb-vacio{flex:1;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:13px;padding:30px;text-align:center}
+      @media (max-width:1280px){.wb-chat{grid-template-columns:290px minmax(0,1fr)}.wb-acc{display:none}}
+      @media (max-width:820px){.wb-chat{grid-template-columns:1fr}.wb-lista{display:none}.wb-info{grid-template-columns:repeat(2,1fr)}}
+    `;
+    document.head.appendChild(s);
+  }
+
+  const ICO = {
+    filtro: '<svg viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.5 10 19 14 21 14 12.5 22 3"/></svg>',
+    refrescar: '<svg viewBox="0 0 24 24"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.5 9a9 9 0 0 1 14.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0 0 20.5 15"/></svg>',
+    buscar: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+    tel: '<svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>',
+    mas: '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>',
+    adjuntar: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+    emoji: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>',
+    micro: '<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>',
+    enviar: '<svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>',
+    wa: '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2z"/></svg>',
+  };
+
+  // Negritas tipo WhatsApp (*texto*) sobre texto ya escapado
+  const formato = (txt) => esc(txt).replace(/\*([^*\n]+)\*/g, "<b>$1</b>");
+
+  function avatar(c) {
+    return `<div class="wb-av" style="background:${colorDe(c.nombre)}">${esc(iniciales(c.nombre))}<span class="wa">${ICO.wa}</span></div>`;
+  }
+
+  function htmlLista() {
+    const q = st.busqueda.trim().toLowerCase();
+    const lista = chats
+      .filter((c) => !q || (c.nombre + " " + c.tel + " " + c.mensajes.map((m) => m.texto).join(" ")).toLowerCase().includes(q))
+      .filter((c) => st.filtro === "todos" || (st.filtro === "noleidos" ? c.noLeidos > 0 : c.estadoBot === "pausado"))
+      .sort((a, b) => new Date(ultimo(b).at) - new Date(ultimo(a).at));
+    if (!lista.length) return `<div class="wb-vacio">No hay chats que coincidan.</div>`;
+    return lista.map((c) => {
+      const u = ultimo(c);
+      const quien = u.de === "cliente" ? "Cliente" : u.de === "bot" ? "Bot" : "Agente";
+      return `
+        <div class="wb-item ${c.id === st.activo ? "activo" : ""}" data-chat="${c.id}">
+          ${avatar(c)}
+          <div class="wb-item-cuerpo">
+            <div class="wb-fila"><span class="wb-nombre">${esc(c.nombre)}</span><span class="wb-hora">${c.noLeidos ? `<span class="wb-badge">${c.noLeidos}</span>` : ""}${hora(u.at)}</span></div>
+            <div class="wb-fila"><span class="wb-prev ${c.noLeidos ? "nuevo" : ""}">${esc(u.texto.split("\n")[0])}</span></div>
+            <div class="wb-meta">
+              <span class="wb-tienda">${esc(c.tienda)}</span>
+              ${c.etiqueta ? `<span class="wb-tag ${c.etiqueta === "incidencia" ? "incidencia" : ""}">${esc(c.etiqueta)}</span>` : ""}
+              ${c.estadoBot === "pausado" ? `<span class="wb-tag" style="background:#fef3c7;color:#92400e">bot en pausa</span>` : ""}
+              <span style="margin-left:auto">${quien}${u.de !== "cliente" ? ' <span style="color:#0ea5e9">✓✓</span>' : ""}</span>
+            </div>
+          </div>
+        </div>`;
+    }).join("");
+  }
+
+  function htmlMensajes(c) {
+    let html = `<div class="wb-dia">Hoy</div>`;
+    for (const m of c.mensajes) {
+      const lado = m.de === "cliente" ? "in" : "out";
+      const extra = m.tipo === "nota" ? " nota" : "";
+      const cita = m.cita ? `<div class="wb-cita"><b>${esc(c.nombre)}</b>${esc(m.cita)}</div>` : "";
+      const botones = m.botones?.length ? `<div class="wb-botones">${m.botones.map((b) => `<span>${esc(b)}</span>`).join("")}</div>` : "";
+      const pie = lado === "in"
+        ? `<span>${hora(m.at)}</span>`
+        : `<span>${hora(m.at)} · ${esc(m.tipo === "nota" ? "Nota interna de " + (m.por || "Admin") : m.por || "Admin")}</span>${m.tipo === "nota" ? "" : `<span class="vist">✓✓</span>`}`;
+      html += `<div class="wb-msg ${lado}${extra}"><div class="wb-burbuja">${cita}${formato(m.texto)}${botones}</div><div class="wb-pie">${pie}</div></div>`;
+    }
+    return html;
+  }
+
+  function htmlConversacion(c) {
+    if (!c) return `<div class="wb-vacio">Elige un chat de la lista.</div>`;
+    const nota = st.modo === "nota";
+    return `
+      <div class="wb-cab">
+        ${avatar(c)}
+        <div style="min-width:0"><div class="wb-cab-nombre">${esc(c.nombre)}</div><div class="wb-cab-tel">${esc(c.tel)} · ${esc(c.tienda)}</div></div>
+        <div class="wb-cab-acc">
+          <button class="wb-ibtn" title="Buscar en el chat">${ICO.buscar}</button>
+          <button class="wb-ibtn" title="Llamar" onclick="window.open('tel:${esc(c.tel.replace(/\s/g, ""))}')">${ICO.tel}</button>
+          <button class="wb-ibtn" title="Más opciones">${ICO.mas}</button>
+        </div>
+      </div>
+      <div class="wb-info">
+        <div><small>Cliente desde</small><b>${fecha(c.desde)}</b></div>
+        <div><small>Última vez</small><b><span class="wb-verde">●</span> ${fecha(c.ultimaVez)}</b></div>
+        <div><small>Idioma</small><b>${esc(c.idioma)}</b></div>
+        <div><small>País</small><b>${esc(c.pais)}</b></div>
+        <div><small>Zona horaria</small><b>${esc(c.zona)}</b></div>
+      </div>
+      <div class="wb-msgs" id="wb-msgs">${htmlMensajes(c)}</div>
+      <div class="wb-composer">
+        <div class="wb-tabs">
+          <button class="wb-tab ${!nota ? "activo" : ""}" data-modo="responder">Responder</button>
+          <button class="wb-tab nota ${nota ? "activo" : ""}" data-modo="nota">Nota interna</button>
+        </div>
+        <div class="wb-escribir ${nota ? "nota" : ""}">
+          <button class="wb-mini" title="Adjuntar">${ICO.adjuntar}</button>
+          <textarea id="wb-texto" rows="1" placeholder="${nota ? "Escribe una nota interna (el cliente no la ve)…" : "Escribe un mensaje… (Enter para enviar, Mayús+Enter salto de línea)"}"></textarea>
+          <button class="wb-mini" title="Emoji">${ICO.emoji}</button>
+          <button class="wb-mini" title="Nota de voz">${ICO.micro}</button>
+          <button class="wb-enviar" id="wb-enviar" title="Enviar">${ICO.enviar}</button>
+        </div>
+      </div>`;
+  }
+
+  function htmlAcciones(c) {
+    if (!c) return "";
+    const pausado = c.estadoBot === "pausado";
+    return `
+      <div class="wb-acc-tit">Acciones del chat</div>
+      <div class="wb-caja">
+        <h4>Acciones rápidas</h4>
+        <div class="wb-rapidas">
+          <button class="wb-rapida ${pausado ? "on" : ""}" data-accion="bot"><i>${pausado ? "▶️" : "⏸️"}</i>${pausado ? "Reanudar bot" : "Pausar bot"}</button>
+          <button class="wb-rapida" data-accion="prog"><i>🗓️</i>Programar</button>
+          <button class="wb-rapida" data-accion="nota"><i>📝</i>Notas</button>
+          <button class="wb-rapida" data-accion="media"><i>🖼️</i>Multimedia</button>
+        </div>
+      </div>
+      <div class="wb-caja">
+        <h4>Pedido en ProfitCOD</h4>
+        <div class="wb-datos">
+          <div class="wb-dato"><span>Tienda</span><b>${esc(c.tienda)}</b></div>
+          <div class="wb-dato"><span>Pedido</span><b>— (se enlazará por teléfono)</b></div>
+          <div class="wb-dato"><span>Estado</span><b>—</b></div>
+          <div class="wb-dato"><span>Importe</span><b>—</b></div>
+        </div>
+      </div>
+      <div class="wb-caja">
+        <h4>Datos del cliente</h4>
+        <div class="wb-datos">
+          <div class="wb-dato"><span>Teléfono</span><b>${esc(c.tel)}</b></div>
+          <div class="wb-dato"><span>Email</span><b>${c.email ? esc(c.email) : "Sin email"}</b></div>
+          <div class="wb-dato"><span>Última vez</span><b>${fecha(c.ultimaVez)}</b></div>
+          <div class="wb-dato"><span>Bot</span><b>${pausado ? "En pausa" : "Activo"}</b></div>
+          <div class="wb-dato"><span>Ventana 24 h</span><b class="wb-verde">Abierta</b></div>
+          <div class="wb-dato"><span>Etiqueta</span><b>${c.etiqueta ? esc(c.etiqueta) : "—"}</b></div>
+        </div>
+      </div>
+      <div class="wb-caja">
+        <h4>Automatizaciones</h4>
+        <div class="wb-datos"><div style="font-size:12px;color:#6b7280">Aquí verás los flujos activos de este cliente (confirmación, envío, incidencias…).</div></div>
+      </div>
+      <div class="wb-aviso-demo">⚠️ Conversaciones de <b>ejemplo</b>. Cuando conectemos tu número de WhatsApp aparecerán los chats reales.</div>`;
+  }
+
+  // ---------------- Render y eventos ----------------
+  let raiz = null;
+
+  function pintar(soloLista) {
+    if (!raiz || !document.body.contains(raiz)) return;
+    raiz.querySelector(".wb-items").innerHTML = htmlLista();
+    if (soloLista) return;
+    const c = chatActivo();
+    raiz.querySelector(".wb-conv").innerHTML = htmlConversacion(c);
+    raiz.querySelector(".wb-acc").innerHTML = htmlAcciones(c);
+    const m = raiz.querySelector("#wb-msgs");
+    if (m) m.scrollTop = m.scrollHeight;
+  }
+
+  function enviar() {
+    const ta = raiz.querySelector("#wb-texto");
+    const txt = (ta?.value || "").trim();
+    if (!txt) return;
+    const c = chatActivo();
+    c.mensajes.push({ de: "agente", tipo: st.modo === "nota" ? "nota" : undefined, texto: txt, at: new Date().toISOString(), por: currentUserNombre() });
+    pintar();
+    raiz.querySelector("#wb-texto")?.focus();
+  }
+
+  function currentUserNombre() {
+    try { return (typeof currentUser !== "undefined" && (currentUser?.name || currentUser?.email)) || "Admin"; } catch { return "Admin"; }
+  }
+
+  window.wbRenderChat = function (box) {
+    estilos();
+    box.className = "card";
+    box.style.padding = "0";
+    box.style.border = "none";
+    box.style.background = "transparent";
+    box.innerHTML = `
+      <div class="wb-chat">
+        <div class="wb-col wb-lista">
+          <div class="wb-lista-top">
+            <div class="wb-tit">Chats <span>WhatsApp</span></div>
+            <div class="wb-buscar">
+              <input id="wb-buscar" placeholder="Buscar por nombre, teléfono o mensaje…" value="${esc(st.busqueda)}">
+              <button class="wb-ibtn lleno" title="Filtrar">${ICO.filtro}</button>
+              <button class="wb-ibtn" id="wb-refrescar" title="Actualizar">${ICO.refrescar}</button>
+            </div>
+            <div class="wb-filtros">
+              <button class="wb-filtro ${st.filtro === "todos" ? "activo" : ""}" data-filtro="todos">Todos</button>
+              <button class="wb-filtro ${st.filtro === "noleidos" ? "activo" : ""}" data-filtro="noleidos">No leídos</button>
+              <button class="wb-filtro ${st.filtro === "pausados" ? "activo" : ""}" data-filtro="pausados">Bot en pausa</button>
+            </div>
+          </div>
+          <div class="wb-items"></div>
+        </div>
+        <div class="wb-col wb-conv"></div>
+        <div class="wb-col wb-acc"></div>
+      </div>`;
+    raiz = box.querySelector(".wb-chat");
+
+    raiz.addEventListener("click", (e) => {
+      const item = e.target.closest("[data-chat]");
+      if (item) {
+        st.activo = Number(item.dataset.chat);
+        chatActivo().noLeidos = 0;
+        pintar();
+        return;
+      }
+      const f = e.target.closest("[data-filtro]");
+      if (f) {
+        st.filtro = f.dataset.filtro;
+        raiz.querySelectorAll(".wb-filtro").forEach((b) => b.classList.toggle("activo", b === f));
+        pintar(true);
+        return;
+      }
+      const modo = e.target.closest("[data-modo]");
+      if (modo) {
+        const txt = raiz.querySelector("#wb-texto")?.value || "";
+        st.modo = modo.dataset.modo;
+        pintar();
+        const ta = raiz.querySelector("#wb-texto");
+        if (ta) { ta.value = txt; ta.focus(); }
+        return;
+      }
+      if (e.target.closest("#wb-enviar")) { enviar(); return; }
+      if (e.target.closest("#wb-refrescar")) { pintar(); return; }
+      const acc = e.target.closest("[data-accion]");
+      if (acc) {
+        const c = chatActivo();
+        if (acc.dataset.accion === "bot") { c.estadoBot = c.estadoBot === "pausado" ? "activo" : "pausado"; pintar(); }
+        else if (acc.dataset.accion === "nota") { st.modo = "nota"; pintar(); raiz.querySelector("#wb-texto")?.focus(); }
+        else if (typeof showToast === "function") showToast("Próximamente", "Esta acción estará disponible al conectar WhatsApp", "#0ea5e9");
+      }
+    });
+
+    raiz.addEventListener("input", (e) => {
+      if (e.target.id === "wb-buscar") { st.busqueda = e.target.value; pintar(true); }
+      if (e.target.id === "wb-texto") {
+        e.target.style.height = "auto";
+        e.target.style.height = Math.min(e.target.scrollHeight, 140) + "px";
+      }
+    });
+
+    raiz.addEventListener("keydown", (e) => {
+      if (e.target.id === "wb-texto" && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); }
+    });
+
+    pintar();
+  };
+})();
