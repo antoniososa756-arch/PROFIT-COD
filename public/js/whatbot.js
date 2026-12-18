@@ -30,6 +30,52 @@
   }
   const PAISES = { "34": "España", "351": "Portugal", "55": "Brasil", "52": "México", "57": "Colombia", "54": "Argentina", "58": "Venezuela", "1": "EE. UU.", "33": "Francia", "39": "Italia", "49": "Alemania", "44": "Reino Unido" };
   const paisDe = (wa) => { for (const n of [3, 2, 1]) { const p = String(wa).slice(0, n); if (PAISES[p]) return PAISES[p]; } return "—"; };
+  const MOTIVOS = {
+    131031: "Meta ha bloqueado los envíos de esta cuenta de WhatsApp Business. Revisa el estado de la cuenta y del portfolio en el Administrador de WhatsApp.",
+    131042: "Problema de pago: añade o revisa el método de pago de tu cuenta en el Administrador de WhatsApp.",
+    131047: "Han pasado más de 24 h desde el último mensaje del cliente: solo puedes escribirle con un template aprobado.",
+    131026: "El cliente no puede recibir el mensaje: puede que no tenga WhatsApp, use una versión antigua o no haya aceptado las condiciones de WhatsApp.",
+    131049: "Meta no lo entregó para no saturar al cliente (límite de mensajes de marketing por persona).",
+    131056: "Demasiados mensajes seguidos al mismo número: espera un poco antes de volver a enviar.",
+    131048: "Envíos limitados por spam: demasiados clientes han bloqueado o reportado tu número.",
+    131021: "No puedes enviarte mensajes a tu propio número de empresa.",
+    131050: "El cliente ha pedido no recibir mensajes de marketing de tu empresa.",
+    130472: "Meta no lo entregó porque el número del cliente forma parte de un experimento de WhatsApp.",
+    133010: "El número de la empresa no está registrado en la API de WhatsApp.",
+    368: "Cuenta bloqueada temporalmente por incumplir las políticas de WhatsApp.",
+    131000: "Error desconocido de Meta. Vuelve a intentarlo en unos minutos.",
+    132000: "Los datos del template no coinciden con el template aprobado.",
+    132001: "El template no existe o no está aprobado en ese idioma.",
+    132015: "El template está pausado por baja calidad.",
+    132016: "El template está desactivado por baja calidad.",
+  };
+  function motivoError(err) {
+    const cod = parseInt(String(err || ""), 10);
+    const txt = MOTIVOS[cod];
+    return txt ? txt + (err ? "\n\n(Meta: " + err + ")" : "") : (err ? "Meta: " + err : "Meta no indicó el motivo.");
+  }
+  // Contador de la ventana de 24 h (desde el ultimo mensaje del cliente)
+  const finVentana = (c) => c._ultEntrante ? new Date(c._ultEntrante).getTime() + 24 * 3600 * 1000 : 0;
+  function textoContador(fin) {
+    const ms = fin - Date.now();
+    if (ms <= 0) return null;
+    const t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sg = t % 60;
+    return [h, m, sg].map((n) => String(n).padStart(2, "0"));
+  }
+  function htmlVentana(c) {
+    const p = textoContador(finVentana(c));
+    if (!p) return '<b style="color:#dc2626">Cerrada · solo templates</b>';
+    return `<b class="wb-verde wb-cuenta" data-fin="${finVentana(c)}">Abierta <span class="wb-reloj">${p.map((n) => "<i>" + n + "</i>").join("")}</span></b>`;
+  }
+  // Un solo reloj para todo el modulo: refresca los contadores cada segundo
+  setInterval(() => {
+    document.querySelectorAll(".wb-cuenta[data-fin]").forEach((el) => {
+      const p = textoContador(Number(el.dataset.fin));
+      if (!p) { el.outerHTML = '<b style="color:#dc2626">Cerrada · solo templates</b>'; return; }
+      const is = el.querySelectorAll(".wb-reloj i");
+      p.forEach((n, k) => { if (is[k] && is[k].textContent !== n) is[k].textContent = n; });
+    });
+  }, 1000);
   const ventanaAbierta = (c) => c._ultEntrante && Date.now() - new Date(c._ultEntrante).getTime() < 24 * 3600 * 1000;
 
   function contactoAChat(x, previo) {
@@ -68,6 +114,8 @@
       m.innerHTML = htmlMensajes(c);
       if (abajo) m.scrollTop = m.scrollHeight;
     }
+    const acc = raiz.querySelector(".wb-acc");
+    if (c && acc && !acc.matches(":hover")) acc.innerHTML = htmlAcciones(c);
   }
   let sondeo = null;
   function arrancarSondeo() {
@@ -157,6 +205,11 @@
       .wb-botones span{display:block;text-align:center;background:#fff;border:1px solid #bae6fd;border-radius:9px;padding:7px;color:#0284c7;font-weight:700;font-size:12.5px}
       .wb-pie{font-size:10.5px;color:#9ca3af;display:flex;gap:6px;align-items:center}
       .wb-pie .vist{color:#0ea5e9;font-weight:800}
+      .wb-err{color:#dc2626;font-weight:700;cursor:help;position:relative;border-bottom:1px dotted #dc2626}
+      .wb-err:hover::after,.wb-err:focus::after{content:attr(data-tip);position:absolute;right:0;bottom:calc(100% + 8px);width:300px;white-space:pre-line;background:#1f2937;color:#fff;font-size:12px;font-weight:500;line-height:1.5;padding:10px 12px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:30;text-align:left}
+      .wb-err:hover::before,.wb-err:focus::before{content:"";position:absolute;right:14px;bottom:calc(100% + 2px);border:6px solid transparent;border-top-color:#1f2937;z-index:30}
+      .wb-reloj{display:inline-flex;gap:3px;margin-left:6px;vertical-align:middle}
+      .wb-reloj i{font-style:normal;font-variant-numeric:tabular-nums;font-size:11.5px;font-weight:800;color:#15803d;background:#dcfce7;border:1px solid #86efac;border-radius:6px;padding:1px 5px;min-width:22px;text-align:center}
       .wb-composer{background:#fff;border-top:1px solid var(--border);padding:8px 14px 12px}
       body.dark .wb-composer{background:var(--card)}
       .wb-tabs{display:flex;gap:16px;margin-bottom:8px}
@@ -253,7 +306,7 @@
       const extra = m.tipo === "nota" ? " nota" : "";
       const cita = m.cita ? `<div class="wb-cita"><b>${esc(c.nombre)}</b>${esc(m.cita)}</div>` : "";
       const botones = m.botones?.length ? `<div class="wb-botones">${m.botones.map((b) => `<span>${esc(b)}</span>`).join("")}</div>` : "";
-      const TICK = { enviado: '<span style="color:#9ca3af">✓</span>', sent: '<span style="color:#9ca3af">✓</span>', delivered: '<span style="color:#9ca3af">✓✓</span>', read: '<span class="vist">✓✓</span>', failed: '<span style="color:#dc2626" title="' + esc(m.error || "") + '">⚠️ No entregado</span>' };
+      const TICK = { enviado: '<span style="color:#9ca3af">✓</span>', sent: '<span style="color:#9ca3af">✓</span>', delivered: '<span style="color:#9ca3af">✓✓</span>', read: '<span class="vist">✓✓</span>', failed: '<span class="wb-err" tabindex="0" data-tip="' + esc(motivoError(m.error)) + '">⚠️ No entregado</span>' };
       const pie = lado === "in"
         ? `<span>${hora(m.at)}</span>`
         : `<span>${hora(m.at)} · ${esc(m.tipo === "nota" ? "Nota interna de " + (m.por || "Admin") : m.por || "Admin")}</span>${m.tipo === "nota" ? "" : (m.envio ? (TICK[m.envio] || "") : `<span class="vist">✓✓</span>`)}`;
@@ -330,7 +383,7 @@
           <div class="wb-dato"><span>Email</span><b>${c.email ? esc(c.email) : "Sin email"}</b></div>
           <div class="wb-dato"><span>Última vez</span><b>${fecha(c.ultimaVez)}</b></div>
           <div class="wb-dato"><span>Bot</span><b>${pausado ? "En pausa" : "Activo"}</b></div>
-          <div class="wb-dato"><span>Ventana 24 h</span>${!st.real || ventanaAbierta(c) ? '<b class="wb-verde">Abierta</b>' : '<b style="color:#dc2626">Cerrada · solo templates</b>'}</div>
+          <div class="wb-dato" style="align-items:center"><span>Ventana 24 h</span>${htmlVentana(c)}</div>
           <div class="wb-dato"><span>Etiqueta</span><b>${c.etiqueta ? esc(c.etiqueta) : "—"}</b></div>
         </div>
       </div>

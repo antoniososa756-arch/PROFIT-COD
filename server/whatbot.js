@@ -225,7 +225,8 @@ async function procesarCambio(value) {
 
   const ORDEN = { enviado: 1, sent: 1, delivered: 2, read: 3, failed: 4 };
   for (const s of value.statuses || []) {
-    const err = s.errors && s.errors[0] ? `${s.errors[0].code}: ${s.errors[0].title || s.errors[0].message || ""}` : null;
+    const e0 = s.errors && s.errors[0];
+    const err = e0 ? `${e0.code}: ${e0.title || e0.message || ""}${e0.error_data && e0.error_data.details && e0.error_data.details !== e0.title ? " — " + e0.error_data.details : ""}` : null;
     const actual = await db.get(`SELECT id, estado FROM wa_mensajes WHERE wamid = ?`, [s.id]);
     if (!actual) continue;
     // No retroceder (a veces "delivered" llega despues de "read")
