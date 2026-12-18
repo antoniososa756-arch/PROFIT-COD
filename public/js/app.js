@@ -1129,7 +1129,7 @@ function loadApp(section) {
                 </defs>
                 <text x="55" y="17" text-anchor="middle" font-family="'Segoe UI',system-ui,sans-serif" font-size="16" font-weight="800" letter-spacing="2" fill="url(#wb-text)">WHATBOT</text>
               </svg>
-              <div style="font-size:9px;font-weight:700;letter-spacing:1.6px;color:#7dd3fc;opacity:.85;margin-top:-4px;">DE PROFITCOD</div>
+              <div class="sb-wb-sub" style="font-size:9px;font-weight:700;letter-spacing:1.6px;color:#7dd3fc;opacity:.85;margin-top:-4px;">DE PROFITCOD</div>
             </div>
           </div>
         </div>
