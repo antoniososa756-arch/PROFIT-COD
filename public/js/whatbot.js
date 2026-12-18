@@ -43,6 +43,7 @@
     130472: "Meta no lo entregó porque el número del cliente forma parte de un experimento de WhatsApp.",
     133010: "El número de la empresa no está registrado en la API de WhatsApp.",
     368: "Cuenta bloqueada temporalmente por incumplir las políticas de WhatsApp.",
+    130497: "Meta no permite a esta cuenta de WhatsApp Business escribir a números de ese país. Prueba con un número de otro país (por ejemplo, España).",
     131000: "Error desconocido de Meta. Vuelve a intentarlo en unos minutos.",
     132000: "Los datos del template no coinciden con el template aprobado.",
     132001: "El template no existe o no está aprobado en ese idioma.",
