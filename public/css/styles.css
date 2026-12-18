@@ -2426,3 +2426,6 @@ body.dark .rejilla tbody tr.ads-fila-hoy:hover td:not(.ads-sel) { background: rg
 #appsw-whatbot:hover { color:#fff; background:rgba(56,189,248,.18); }
 #appsw-whatbot.activo { background:#38bdf8; color:#fff; }
 @media (max-width: 640px) { .app-switch { margin-left:6px; } .app-switch-btn { padding:5px 9px; font-size:10px; } }
+
+/* Ruta "Panel > seccion" oculta en la barra superior (el titulo ya esta en la pagina) */
+.topbar .breadcrumbs { display:none !important; }
