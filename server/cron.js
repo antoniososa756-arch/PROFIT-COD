@@ -549,6 +549,11 @@ function startCrons() {
   setInterval(() => syncIncidenciasMRW().catch(() => {}), 5 * 60 * 1000);
   setTimeout(() => syncIncidenciasMRW().catch(() => {}), 2 * 60 * 1000);
 
+  // Gasto de Meta Ads (Gastos Ads): cada hora, hoy y ayer (ver meta-ads.js)
+  const syncMetaAds = () => require("./meta-ads").sincronizarTodas().catch(e => console.error("[CRON] Meta Ads:", e.message));
+  setInterval(syncMetaAds, 60 * 60 * 1000);
+  setTimeout(syncMetaAds, 3 * 60 * 1000);
+
   console.log("✅ [CRON] Crons iniciados — Shopify cada 1min, MRW y CTT cada 5min");
 
   // ── Cierre de mes: comprobar cada hora si toca generar factura y resetear contadores ──
