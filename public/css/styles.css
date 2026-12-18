@@ -2418,7 +2418,12 @@ body.dark .rejilla tbody tr.ads-fila-hoy:hover td:not(.ads-sel) { background: rg
 .ge-llamada:hover .ge-llamada-borrar { opacity: 1; }
 
 /* Selector de app PROFITCOD / WHATBOT en la barra superior */
-.topbar-left { flex:1 1 auto; }
+/* Buscador siempre centrado: izquierda y derecha ocupan lo mismo */
+.topbar-left { flex:1 1 0; }
+.topbar-right { flex:1 1 0; justify-content:flex-end; min-width:max-content; }
+.topbar-center { position:relative; flex:0 0 auto; }
+/* Avisos (MRW, guardando, actualizando) a la derecha del buscador sin moverlo */
+.topbar-center > #mrw-sync-indicator, .topbar-center > #__status-indicator { position:absolute; left:calc(100% + 10px); top:50%; transform:translateY(-50%); z-index:2; white-space:nowrap; }
 .app-switch { display:flex; align-items:center; gap:4px; margin:0 auto; padding:3px; border-radius:999px; background:#262626; border:1px solid #3d3d3d; flex-shrink:0; }
 .app-switch-btn { border:none; background:transparent; color:#b5b5b5; font-family:inherit; font-size:13px; font-weight:600; letter-spacing:.1px; padding:6px 16px; border-radius:999px; cursor:pointer; white-space:nowrap; transition:background .15s, color .15s; }
 .app-switch-btn:hover { color:#fff; background:#333; }
