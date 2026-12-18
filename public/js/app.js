@@ -12593,6 +12593,8 @@ async function loadAdsTable() {
 
   let totalFact=0, totalMeta=0, totalTiktok=0, totalPedidos=0;
 
+  // Día en curso en España (fila resaltada en verde)
+  const hoyMadridAds = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Madrid" });
   const rows = Array.from({length: daysInMonth}, (_,i) => {
     const day     = i+1;
     const dateStr = `${year}-${String(month).padStart(2,"0")}-${String(day).padStart(2,"0")}`;
@@ -12646,9 +12648,9 @@ async function loadAdsTable() {
         </tr>
       </thead>
       <tbody>
-        ${rows.map(r => `
-          <tr onmouseover="this.style.background='var(--hover)'" onmouseout="this.style.background=''">
-            ${td(r.label, "color:var(--text);white-space:nowrap;")}
+        ${rows.map(r => { const esHoy = r.dateStr === hoyMadridAds; const fondo = esHoy ? "rgba(34,197,94,.13)" : ""; return `
+          <tr${esHoy ? ` class="ads-fila-hoy" style="background:${fondo};box-shadow:inset 4px 0 0 #22c55e;"` : ""} onmouseover="this.style.background='var(--hover)'" onmouseout="this.style.background='${fondo}'">
+            ${td(r.label + (esHoy ? ` <span style="display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#22c55e;color:#fff;font-size:11px;font-weight:700;vertical-align:middle;">HOY</span>` : ""), "color:var(--text);white-space:nowrap;" + (esHoy ? "font-weight:700;" : ""))}
             <td style="padding:10px 14px;border:1px solid var(--border);font-size:15px;text-align:right;">
               <input type="number" min="0" step="0.01" value="${r.meta||""}" placeholder="0.00"
                 data-date="${r.dateStr}" data-shop="${shop}" data-type="meta"
@@ -12666,7 +12668,7 @@ async function loadAdsTable() {
             ${td(fmt(r.cpa), "text-align:right;")}
             ${td(fmt2(r.roas), `text-align:right;font-weight:${r.roas!=null&&r.roas>=2?'700':'400'};color:${r.roas!=null&&r.roas>=2?'#16a34a':r.roas!=null&&r.roas<1?'#dc2626':'var(--text)'};`)}
           </tr>
-        `).join("")}
+        `; }).join("")}
       </tbody>
     </table>
   `;
