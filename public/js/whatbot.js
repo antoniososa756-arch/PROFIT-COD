@@ -83,7 +83,7 @@
     return {
       id: x.id, nombre: x.nombre || "+" + x.wa_id, tel: "+" + x.wa_id, tienda: x.nombre_negocio || x.numero_negocio || "WhatsApp",
       etiqueta: "", noLeidos: x.no_leidos || 0, desde: x.created_at, ultimaVez: x.ultimo_entrante || x.ultimo_at || x.created_at,
-      idioma: "—", pais: paisDe(x.wa_id), zona: "—", email: "", estadoBot: previo?.estadoBot || "activo",
+      idioma: "—", pais: paisDe(x.wa_id), zona: "—", email: "", estadoBot: x.bot_pausado ? "pausado" : "activo",
       mensajes: previo?.mensajes || [], _ultTexto: x.ultimo_texto || "", _ultAt: x.ultimo_at || x.created_at,
       _ultDe: x.ultimo_de || "cliente", _ultEntrante: x.ultimo_entrante, _cargado: previo?._cargado || false,
     };
@@ -580,7 +580,13 @@
       const acc = e.target.closest("[data-accion]");
       if (acc) {
         const c = chatActivo();
-        if (acc.dataset.accion === "bot") { c.estadoBot = c.estadoBot === "pausado" ? "activo" : "pausado"; pintar(); }
+        if (acc.dataset.accion === "bot") {
+          const pausar = c.estadoBot !== "pausado";
+          c.estadoBot = pausar ? "pausado" : "activo"; pintar();
+          api("/chats/" + c.id + "/bot", { method: "POST", body: JSON.stringify({ pausado: pausar }) })
+            .then(() => { if (typeof showToast === "function") showToast(pausar ? "Bot pausado" : "Bot activo", pausar ? "Este cliente no recibirá respuestas automáticas." : "Las respuestas automáticas vuelven a funcionar con este cliente.", "#0ea5e9"); })
+            .catch(() => { c.estadoBot = pausar ? "activo" : "pausado"; pintar(); });
+        }
         else if (acc.dataset.accion === "nota") { st.modo = "nota"; pintar(); raiz.querySelector("#wb-texto")?.focus(); }
         else if (typeof showToast === "function") showToast("Próximamente", "Esta acción estará disponible al conectar WhatsApp", "#0ea5e9");
       }
@@ -895,11 +901,158 @@
       .wba-cab h3{margin:0;font-size:17px;font-weight:800}
       .wba-nuevo{height:38px;padding:0 16px;border:none;border-radius:10px;background:#0ea5e9;color:#fff;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
       .wba-nuevo:hover{background:#0284c7}
+      .wbr-acc{width:32px;height:32px;border:1px solid #e5e7eb;background:#fff;border-radius:8px;cursor:pointer;font-size:14px;margin-left:4px}
+      .wbr-acc:hover:not(:disabled){background:#f0f9ff;border-color:#7dd3fc}
+      .wbr-acc:disabled{opacity:.35;cursor:default}
       .wba-vacio{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:40px 20px;text-align:center;color:#6b7280;font-size:14px}
       .wba-vacio div{font-size:44px;line-height:1}
       @media (max-width:1100px){.wba-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
     `;
     document.head.appendChild(s);
+  }
+
+  // ---------- Respuestas automaticas (lista + editor) ----------
+  const escA = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const APIA = (typeof API_BASE !== "undefined" ? API_BASE : "") + "/api/whatbot";
+  async function apiA(ruta, opts = {}) {
+    const r = await fetch(APIA + ruta, { ...opts, headers: { "Content-Type": "application/json", Authorization: "Bearer " + (typeof getActiveToken === "function" ? getActiveToken() : localStorage.getItem("token")) } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Error " + r.status);
+    return j;
+  }
+  const avisoA = (t, m, err) => (typeof showToast === "function" ? showToast(t, m, err ? "#dc2626" : "#22c55e") : alert(m));
+  const TIPO = { texto: { ico: "💬", nom: "Texto" }, imagen: { ico: "🖼️", nom: "Imagen", accept: "image/jpeg,image/png" }, audio: { ico: "🎵", nom: "Audio", accept: "audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/amr" }, documento: { ico: "📄", nom: "Documento", accept: ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt" } };
+  const fechaCorta = (d) => d ? new Date(d).toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" }) : "—";
+
+  async function pintarRespuestas(cont) {
+    cont.innerHTML = '<div class="wba-vacio">Cargando…</div>';
+    let lista = [];
+    try { lista = await apiA("/respuestas"); } catch (e) { cont.innerHTML = `<div class="wba-vacio">${escA(e.message)}</div>`; return; }
+    const q = (cont.dataset.q || "").toLowerCase();
+    const vis = lista.filter((r) => !q || (r.titulo + " " + (r.palabras || "")).toLowerCase().includes(q));
+    cont.innerHTML = `
+      <div style="padding:14px 20px 0"><input id="wbr-buscar" placeholder="Buscar respuesta…" value="${escA(cont.dataset.q || "")}" style="width:100%;max-width:340px;height:38px;border:1px solid var(--border);border-radius:9px;padding:0 12px;font:inherit;font-size:13px"></div>
+      ${!lista.length ? '<div class="wba-vacio"><div>💬</div><b style="color:inherit">Aún no tienes respuestas automáticas.</b><span>Crea la primera con el botón de arriba.</span></div>' :
+      `<div style="padding:14px 20px 20px;overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13.5px">
+        <thead><tr style="text-align:left;color:#6b7280;font-size:11.5px;text-transform:uppercase;letter-spacing:.4px">
+          <th style="padding:10px 8px;border-bottom:1px solid var(--border)">#</th><th style="padding:10px 8px;border-bottom:1px solid var(--border)">ID</th>
+          <th style="padding:10px 8px;border-bottom:1px solid var(--border)">Título</th><th style="padding:10px 8px;border-bottom:1px solid var(--border)">Mensajes</th>
+          <th style="padding:10px 8px;border-bottom:1px solid var(--border)">Actualizada</th><th style="padding:10px 8px;border-bottom:1px solid var(--border);text-align:right">Acciones</th></tr></thead>
+        <tbody>${vis.map((r, i) => `<tr>
+          <td style="padding:12px 8px;border-bottom:1px solid var(--border);font-weight:700">${i + 1}</td>
+          <td style="padding:12px 8px;border-bottom:1px solid var(--border);color:#6b7280">wbr_${r.id}</td>
+          <td style="padding:12px 8px;border-bottom:1px solid var(--border);font-weight:700">${escA(r.titulo)}${r.palabras ? `<div style="font-size:11.5px;font-weight:500;color:#6b7280">Palabras: ${escA(r.palabras)}</div>` : ""}</td>
+          <td style="padding:12px 8px;border-bottom:1px solid var(--border)">${r.bloques.map((b) => TIPO[b.tipo]?.ico || "").join(" ")}</td>
+          <td style="padding:12px 8px;border-bottom:1px solid var(--border);color:#4b5563">${fechaCorta(r.updated_at)}</td>
+          <td style="padding:12px 8px;border-bottom:1px solid var(--border);text-align:right;white-space:nowrap">
+            <button class="wbr-acc" data-editar="${r.id}" title="Editar">✏️</button>
+            <button class="wbr-acc" data-duplicar="${r.id}" title="Duplicar">⧉</button>
+            <button class="wbr-acc" data-borrar="${r.id}" title="Eliminar" style="color:#dc2626">🗑️</button>
+          </td></tr>`).join("")}</tbody></table></div>`}`;
+    cont._lista = lista;
+  }
+
+  function editorRespuesta(resp, alGuardar) {
+    document.getElementById("wbr-modal")?.remove();
+    const datos = { titulo: resp?.titulo || "", palabras: resp?.palabras || "", bloques: (resp?.bloques || [{ tipo: "texto", texto: "" }]).map((b) => ({ ...b })) };
+    const ov = document.createElement("div");
+    ov.id = "wbr-modal";
+    ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:99999;padding:16px";
+    document.body.appendChild(ov);
+    const pintarModal = () => {
+      ov.innerHTML = `
+      <div style="background:#fff;color:#1f2937;border-radius:16px;width:100%;max-width:640px;max-height:92vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3)">
+        <div style="padding:16px 20px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;justify-content:space-between">
+          <b style="font-size:16px">💬 ${resp ? "Editar" : "Nueva"} respuesta automática</b>
+          <button data-cerrar style="border:none;background:none;font-size:22px;cursor:pointer;color:#6b7280;line-height:1">×</button>
+        </div>
+        <div style="padding:18px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:14px;font-size:13.5px">
+          <label style="display:flex;flex-direction:column;gap:6px;font-weight:700">Título
+            <input id="wbr-titulo" maxlength="200" value="${escA(datos.titulo)}" placeholder="Ej.: ACEPTAR PEDIDO" style="height:40px;border:1px solid #d1d5db;border-radius:9px;padding:0 12px;font:inherit;font-weight:500">
+            <small style="font-weight:500;color:#6b7280">Si el título es igual al texto de un botón de tus templates, esta respuesta saltará al pulsarlo.</small>
+          </label>
+          <details ${datos.palabras ? "open" : ""} style="border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px">
+            <summary style="cursor:pointer;font-weight:700">Opcional: responder también si el cliente escribe…</summary>
+            <input id="wbr-palabras" value="${escA(datos.palabras)}" placeholder="hola, buenas, info" style="margin-top:10px;width:100%;height:38px;border:1px solid #d1d5db;border-radius:9px;padding:0 12px;font:inherit">
+            <small style="display:block;margin-top:6px;color:#6b7280">Separadas por comas. Salta solo si el mensaje del cliente es exactamente una de ellas (sin importar mayúsculas ni tildes).</small>
+          </details>
+          <div style="font-weight:800;margin-top:4px">Mensajes de respuesta <span style="font-weight:500;color:#6b7280">(se envían en este orden)</span></div>
+          ${datos.bloques.map((b, i) => `
+            <div style="border:1px solid #bae6fd;background:#f8fcff;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px">
+              <div style="display:flex;align-items:center;gap:8px">
+                <b>${TIPO[b.tipo].ico} ${i + 1}. ${TIPO[b.tipo].nom}</b>
+                <span style="margin-left:auto;display:flex;gap:4px">
+                  <button class="wbr-acc" data-subir="${i}" ${i === 0 ? "disabled" : ""} title="Subir">↑</button>
+                  <button class="wbr-acc" data-bajar="${i}" ${i === datos.bloques.length - 1 ? "disabled" : ""} title="Bajar">↓</button>
+                  <button class="wbr-acc" data-quitar="${i}" title="Quitar" style="color:#dc2626">✕</button>
+                </span>
+              </div>
+              ${b.tipo !== "texto" ? `
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                  <label style="display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:9px;background:#0ea5e9;color:#fff;font-weight:700;cursor:pointer">
+                    📎 ${b.media ? "Cambiar archivo" : "Subir archivo"}<input type="file" data-archivo="${i}" accept="${TIPO[b.tipo].accept}" style="display:none">
+                  </label>
+                  <span style="font-size:12.5px;color:${b.media ? "#15803d" : "#6b7280"}">${b.subiendo ? "Subiendo…" : b.media ? "✓ " + escA(b.nombre || "Archivo subido") : "Ningún archivo (máx. 8 MB)"}</span>
+                </div>` : ""}
+              ${b.tipo === "audio" ? "" : `<textarea data-texto="${i}" rows="${b.tipo === "texto" ? 4 : 2}" placeholder="${b.tipo === "texto" ? "Escribe el mensaje… (*negrita* como en WhatsApp)" : "Texto debajo del archivo (opcional)"}" style="width:100%;border:1px solid #d1d5db;border-radius:9px;padding:9px 11px;font:inherit;resize:vertical">${escA(b.texto || "")}</textarea>`}
+            </div>`).join("")}
+          ${datos.bloques.length < 10 ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${Object.entries(TIPO).map(([k, v]) => `<button data-anadir="${k}" style="height:36px;padding:0 13px;border:1px dashed #7dd3fc;background:#fff;border-radius:9px;font:inherit;font-size:13px;font-weight:700;color:#0284c7;cursor:pointer">+ ${v.ico} ${v.nom}</button>`).join("")}</div>` : ""}
+        </div>
+        <div style="padding:14px 20px;border-top:1px solid #e5e7eb;display:flex;justify-content:flex-end;gap:10px">
+          <button data-cerrar style="height:40px;padding:0 16px;border:1px solid #d1d5db;background:#fff;border-radius:10px;font:inherit;font-weight:700;cursor:pointer">Cancelar</button>
+          <button id="wbr-guardar" style="height:40px;padding:0 18px;border:none;background:#0ea5e9;color:#fff;border-radius:10px;font:inherit;font-weight:800;cursor:pointer">💾 Guardar</button>
+        </div>
+      </div>`;
+    };
+    const leer = () => {
+      datos.titulo = ov.querySelector("#wbr-titulo")?.value ?? datos.titulo;
+      datos.palabras = ov.querySelector("#wbr-palabras")?.value ?? datos.palabras;
+      ov.querySelectorAll("[data-texto]").forEach((t) => { datos.bloques[Number(t.dataset.texto)].texto = t.value; });
+    };
+    pintarModal();
+    ov.addEventListener("click", async (e) => {
+      if (e.target === ov || e.target.closest("[data-cerrar]")) { ov.remove(); return; }
+      const el = e.target.closest("[data-anadir],[data-subir],[data-bajar],[data-quitar],#wbr-guardar");
+      if (!el) return;
+      leer();
+      const B = datos.bloques;
+      if (el.dataset.anadir) B.push({ tipo: el.dataset.anadir, texto: "" });
+      else if (el.dataset.subir) { const i = Number(el.dataset.subir); [B[i - 1], B[i]] = [B[i], B[i - 1]]; }
+      else if (el.dataset.bajar) { const i = Number(el.dataset.bajar); [B[i + 1], B[i]] = [B[i], B[i + 1]]; }
+      else if (el.dataset.quitar) B.splice(Number(el.dataset.quitar), 1);
+      else if (el.id === "wbr-guardar") {
+        if (B.some((b) => b.subiendo)) return avisoA("Espera", "Aún se está subiendo un archivo.", true);
+        el.disabled = true; el.textContent = "Guardando…";
+        try {
+          const cuerpo = JSON.stringify({ titulo: datos.titulo, palabras: datos.palabras, bloques: B });
+          if (resp) await apiA("/respuestas/" + resp.id, { method: "PUT", body: cuerpo });
+          else await apiA("/respuestas", { method: "POST", body: cuerpo });
+          ov.remove();
+          avisoA("Guardada", "La respuesta automática ya está activa.");
+          alGuardar();
+        } catch (er) { el.disabled = false; el.textContent = "💾 Guardar"; avisoA("No se pudo guardar", er.message, true); }
+        return;
+      }
+      pintarModal();
+    });
+    ov.addEventListener("change", (e) => {
+      const inp = e.target.closest("[data-archivo]");
+      if (!inp || !inp.files[0]) return;
+      leer();
+      const i = Number(inp.dataset.archivo), file = inp.files[0];
+      if (file.size > 8 * 1024 * 1024) return avisoA("Archivo muy grande", "Máximo 8 MB por archivo.", true);
+      const b = datos.bloques[i];
+      b.subiendo = true; pintarModal();
+      const fr = new FileReader();
+      fr.onload = async () => {
+        try {
+          const r = await apiA("/media", { method: "POST", body: JSON.stringify({ nombre: file.name, mime: file.type, base64: fr.result }) });
+          b.media = r.token; b.nombre = file.name;
+        } catch (er) { avisoA("No se pudo subir", er.message, true); }
+        b.subiendo = false; leer(); pintarModal();
+      };
+      fr.readAsDataURL(file);
+    });
   }
 
   window.wbRenderAutomatizaciones = function (box) {
@@ -920,16 +1073,35 @@
           </div>
           <div class="wba-panel">
             <div class="wba-cab"><h3>${p.icono} ${p.titulo}</h3><button class="wba-nuevo" id="wba-nuevo">${p.boton}</button></div>
-            ${p.ayuda ? `<div style="margin:16px 20px 0;padding:12px 14px;border-radius:10px;background:#f0f9ff;border:1px solid #bae6fd;color:#0c4a6e;font-size:13px;line-height:1.55">ℹ️ ${p.ayuda}</div>` : ""}<div class="wba-vacio"><div>${p.icono}</div><b style="color:inherit">${p.vacio}</b><span>${p.desc}</span><span style="color:#0ea5e9;font-weight:600;font-size:12.5px">En construcción · solo visible para el administrador</span></div>
+            ${p.id === "respuestas" ? '<div id="wbr-cont"></div>' : `${p.ayuda ? `<div style="margin:16px 20px 0;padding:12px 14px;border-radius:10px;background:#f0f9ff;border:1px solid #bae6fd;color:#0c4a6e;font-size:13px;line-height:1.55">ℹ️ ${p.ayuda}</div>` : ""}<div class="wba-vacio"><div>${p.icono}</div><b style="color:inherit">${p.vacio}</b><span>${p.desc}</span><span style="color:#0ea5e9;font-weight:600;font-size:12.5px">En construcción · solo visible para el administrador</span></div>`}
           </div>
         </div>`;
+      const cont = box.querySelector("#wbr-cont");
+      if (cont) pintarRespuestas(cont);
     };
     pintar();
 
     box.onclick = (e) => {
       const t = e.target.closest("[data-tab]");
       if (t) { actual = t.dataset.tab; localStorage.setItem("wbAutTab", actual); pintar(); return; }
-      if (e.target.closest("#wba-nuevo") && typeof showToast === "function") showToast("Próximamente", "Esta función estará disponible al conectar WhatsApp", "#0ea5e9");
+      const cont = box.querySelector("#wbr-cont");
+      if (e.target.closest("#wba-nuevo")) {
+        if (cont) return editorRespuesta(null, () => pintarRespuestas(cont));
+        if (typeof showToast === "function") showToast("Próximamente", "Esta función estará disponible pronto", "#0ea5e9");
+        return;
+      }
+      if (!cont) return;
+      const ed = e.target.closest("[data-editar]"), du = e.target.closest("[data-duplicar]"), bo = e.target.closest("[data-borrar]");
+      if (ed) editorRespuesta((cont._lista || []).find((r) => r.id === Number(ed.dataset.editar)), () => pintarRespuestas(cont));
+      else if (du) apiA("/respuestas/" + du.dataset.duplicar + "/duplicar", { method: "POST" }).then(() => pintarRespuestas(cont)).catch((er) => avisoA("Error", er.message, true));
+      else if (bo && confirm("¿Eliminar esta respuesta automática?")) apiA("/respuestas/" + bo.dataset.borrar, { method: "DELETE" }).then(() => pintarRespuestas(cont)).catch((er) => avisoA("Error", er.message, true));
+    };
+    box.oninput = (e) => {
+      if (e.target.id !== "wbr-buscar") return;
+      const cont = box.querySelector("#wbr-cont");
+      cont.dataset.q = e.target.value;
+      clearTimeout(box._t);
+      box._t = setTimeout(() => { pintarRespuestas(cont).then(() => { const i = cont.querySelector("#wbr-buscar"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }); }, 300);
     };
   };
 })();

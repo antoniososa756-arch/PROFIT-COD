@@ -73,6 +73,27 @@ async function ensureTablas() {
     created_at TEXT
   )`);
   await db.run(`CREATE INDEX IF NOT EXISTS wa_mensajes_contacto_idx ON wa_mensajes (contacto_id, id)`);
+  await db.run(`ALTER TABLE wa_contactos ADD COLUMN IF NOT EXISTS bot_pausado BOOLEAN DEFAULT false`);
+  // Respuestas automaticas: titulo + palabras clave (opcional) + bloques (texto/imagen/audio/documento)
+  await db.run(`CREATE TABLE IF NOT EXISTS wa_respuestas (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    titulo TEXT NOT NULL,
+    palabras TEXT,
+    bloques TEXT NOT NULL,
+    created_at TEXT,
+    updated_at TEXT
+  )`);
+  // Archivos de las respuestas (imagen/audio/documento): Meta los descarga por un enlace publico con token
+  await db.run(`CREATE TABLE IF NOT EXISTS wa_media (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    nombre TEXT,
+    mime TEXT,
+    datos TEXT NOT NULL,
+    created_at TEXT
+  )`);
   tablasListas = true;
 }
 
@@ -197,6 +218,76 @@ async function contactoDe(con, waId, nombre) {
   return r.id;
 }
 
+// ---------------- Respuestas automaticas ----------------
+const URL_PUBLICA = process.env.PUBLIC_URL || "https://profitcod.com";
+const normalizar = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+const listaPalabras = (s) => String(s || "").split(/[,\n]/).map(normalizar).filter(Boolean);
+
+// Que respuesta toca: boton de template (payload "wbr_<id>", o texto igual al titulo / palabra clave)
+// o texto escrito igual a una palabra clave
+async function buscarRespuesta(userId, m) {
+  const esBoton = m.type === "button" || m.type === "interactive";
+  const payload = m.button?.payload || m.interactive?.button_reply?.id || m.interactive?.list_reply?.id || "";
+  const textoBoton = m.button?.text || m.interactive?.button_reply?.title || m.interactive?.list_reply?.title || "";
+  const idPayload = /^wbr_(\d+)$/.exec(payload);
+  if (idPayload) {
+    const r = await db.get(`SELECT * FROM wa_respuestas WHERE id = ? AND user_id = ?`, [Number(idPayload[1]), userId]);
+    if (r) return r;
+  }
+  const candidato = normalizar(esBoton ? (textoBoton || payload) : (m.type === "text" ? m.text?.body : ""));
+  if (!candidato) return null;
+  const todas = await db.all(`SELECT * FROM wa_respuestas WHERE user_id = ? ORDER BY id`, [userId]);
+  return todas.find((r) => listaPalabras(r.palabras).includes(candidato) || (esBoton && normalizar(r.titulo) === candidato)) || null;
+}
+
+function cuerpoBloque(b) {
+  const link = b.media ? `${URL_PUBLICA}/api/whatsapp/media/${b.media}` : "";
+  if (b.tipo === "texto") return { type: "text", text: { body: String(b.texto || "").slice(0, 4096), preview_url: true } };
+  if (b.tipo === "imagen") return { type: "image", image: { link, ...(b.texto ? { caption: String(b.texto).slice(0, 1024) } : {}) } };
+  if (b.tipo === "audio") return { type: "audio", audio: { link } };
+  if (b.tipo === "documento") return { type: "document", document: { link, filename: b.nombre || "documento", ...(b.texto ? { caption: String(b.texto).slice(0, 1024) } : {}) } };
+  return null;
+}
+function resumenBloque(b) {
+  if (b.tipo === "texto") return String(b.texto || "");
+  if (b.tipo === "imagen") return "📷 Imagen" + (b.texto ? ": " + b.texto : "");
+  if (b.tipo === "audio") return "🎵 Audio";
+  if (b.tipo === "documento") return "📄 " + (b.nombre || "Documento") + (b.texto ? ": " + b.texto : "");
+  return "";
+}
+const valido = (b) => (b.tipo === "texto" ? String(b.texto || "").trim() : b.media);
+
+async function enviarBloques(con, cid, waId, resp) {
+  const bloques = JSON.parse(resp.bloques || "[]").filter(valido);
+  const token = descifrar(con.token_cifrado);
+  for (const b of bloques) {
+    const cuerpo = cuerpoBloque(b);
+    if (!cuerpo) continue;
+    const at = ahora();
+    let wamid = null, estado = "enviado", error = null;
+    try {
+      const r = await graph("POST", `${con.phone_number_id}/messages`, token, { messaging_product: "whatsapp", recipient_type: "individual", to: waId, ...cuerpo });
+      wamid = r.messages && r.messages[0] && r.messages[0].id;
+    } catch (e) { estado = "failed"; error = (e.meta && e.meta.code ? e.meta.code + ": " : "") + e.message; }
+    const txt = resumenBloque(b);
+    await db.run(
+      `INSERT INTO wa_mensajes (user_id, conexion_id, contacto_id, direccion, tipo, texto, wamid, estado, error, por, created_at)
+       VALUES (?, ?, ?, 'out', ?, ?, ?, ?, ?, ?, ?)`,
+      [con.user_id, con.id, cid, b.tipo, txt, wamid, estado, error, "🤖 " + resp.titulo, at]);
+    await db.run(`UPDATE wa_contactos SET ultimo_at = ?, ultimo_texto = ?, ultimo_de = 'bot' WHERE id = ?`, [at, txt.slice(0, 300), cid]);
+    if (estado === "failed") break; // si falla uno, no seguir mandando el resto
+  }
+}
+
+async function responderAutomatico(con, cid, waId, m) {
+  const ct = await db.get(`SELECT bot_pausado FROM wa_contactos WHERE id = ?`, [cid]);
+  if (ct && ct.bot_pausado) return;
+  const resp = await buscarRespuesta(con.user_id, m);
+  if (!resp) return;
+  const conCompleta = await db.get(`SELECT * FROM wa_conexiones WHERE id = ?`, [con.id]);
+  await enviarBloques(conCompleta, cid, waId, resp);
+}
+
 async function procesarCambio(value) {
   const phoneId = value?.metadata?.phone_number_id;
   if (!phoneId) return;
@@ -221,6 +312,7 @@ async function procesarCambio(value) {
       `UPDATE wa_contactos SET ultimo_entrante = ?, ultimo_at = ?, ultimo_texto = ?, ultimo_de = 'cliente', no_leidos = no_leidos + 1 WHERE id = ?`,
       [at, at, texto.slice(0, 300), cid]
     );
+    try { await responderAutomatico(con, cid, waId, m); } catch (e) { console.error("[whatbot] respuesta automatica:", e.message); }
   }
 
   const ORDEN = { enviado: 1, sent: 1, delivered: 2, read: 3, failed: 4 };
@@ -322,7 +414,7 @@ router.get("/chats", async (req, res) => {
   try {
     await ensureTablas();
     const filas = await db.all(
-      `SELECT ct.id, ct.wa_id, ct.nombre, ct.ultimo_entrante, ct.ultimo_at, ct.ultimo_texto, ct.ultimo_de, ct.no_leidos, ct.created_at,
+      `SELECT ct.id, ct.wa_id, ct.nombre, ct.ultimo_entrante, ct.ultimo_at, ct.ultimo_texto, ct.ultimo_de, ct.no_leidos, ct.created_at, ct.bot_pausado,
               cx.numero AS numero_negocio, cx.nombre AS nombre_negocio
        FROM wa_contactos ct JOIN wa_conexiones cx ON cx.id = ct.conexion_id
        WHERE ct.user_id = ? ORDER BY ct.ultimo_at DESC NULLS LAST LIMIT 500`, [req.user.id]);
@@ -384,6 +476,92 @@ router.post("/chats/:id/enviar", async (req, res) => {
   }
 });
 
+// ---------------- API: respuestas automaticas ----------------
+function limpiarBloques(lista) {
+  const TIPOS = ["texto", "imagen", "audio", "documento"];
+  return (Array.isArray(lista) ? lista : []).slice(0, 10)
+    .filter((b) => b && TIPOS.includes(b.tipo))
+    .map((b) => ({ tipo: b.tipo, texto: String(b.texto || "").slice(0, 4096), media: b.media ? String(b.media).replace(/[^a-f0-9]/gi, "").slice(0, 64) : null, nombre: b.nombre ? String(b.nombre).slice(0, 200) : null }));
+}
+
+router.get("/respuestas", async (req, res) => {
+  try {
+    await ensureTablas();
+    const filas = await db.all(`SELECT id, titulo, palabras, bloques, created_at, updated_at FROM wa_respuestas WHERE user_id = ? ORDER BY id DESC`, [req.user.id]);
+    res.json(filas.map((r) => ({ ...r, bloques: JSON.parse(r.bloques || "[]") })));
+  } catch (e) { res.status(500).json({ error: "Error cargando las respuestas" }); }
+});
+
+async function guardarRespuesta(req, res, id) {
+  try {
+    await ensureTablas();
+    const titulo = String(req.body?.titulo || "").trim().slice(0, 200);
+    if (!titulo) return res.status(400).json({ error: "Pon un título" });
+    const bloques = limpiarBloques(req.body?.bloques);
+    if (!bloques.filter(valido).length) return res.status(400).json({ error: "Añade al menos un mensaje de respuesta (con texto o archivo)" });
+    const palabras = String(req.body?.palabras || "").slice(0, 1000);
+    const at = ahora();
+    if (id) {
+      const r = await db.get(`UPDATE wa_respuestas SET titulo = ?, palabras = ?, bloques = ?, updated_at = ? WHERE id = ? AND user_id = ? RETURNING id`,
+        [titulo, palabras, JSON.stringify(bloques), at, id, req.user.id]);
+      if (!r) return res.status(404).json({ error: "No encontrada" });
+      return res.json({ ok: true, id: r.id });
+    }
+    const r = await db.get(`INSERT INTO wa_respuestas (user_id, titulo, palabras, bloques, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+      [req.user.id, titulo, palabras, JSON.stringify(bloques), at, at]);
+    res.json({ ok: true, id: r.id });
+  } catch (e) { res.status(500).json({ error: "Error guardando la respuesta" }); }
+}
+router.post("/respuestas", (req, res) => guardarRespuesta(req, res, null));
+router.put("/respuestas/:id", (req, res) => guardarRespuesta(req, res, Number(req.params.id)));
+
+router.post("/respuestas/:id/duplicar", async (req, res) => {
+  try {
+    await ensureTablas();
+    const r = await db.get(`SELECT * FROM wa_respuestas WHERE id = ? AND user_id = ?`, [req.params.id, req.user.id]);
+    if (!r) return res.status(404).json({ error: "No encontrada" });
+    const at = ahora();
+    const n = await db.get(`INSERT INTO wa_respuestas (user_id, titulo, palabras, bloques, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+      [req.user.id, (r.titulo + " (copia)").slice(0, 200), "", r.bloques, at, at]);
+    res.json({ ok: true, id: n.id });
+  } catch (e) { res.status(500).json({ error: "Error duplicando" }); }
+});
+
+router.delete("/respuestas/:id", async (req, res) => {
+  try {
+    await ensureTablas();
+    await db.run(`DELETE FROM wa_respuestas WHERE id = ? AND user_id = ?`, [req.params.id, req.user.id]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: "Error eliminando" }); }
+});
+
+// Subir un archivo para una respuesta (base64). Limites de WhatsApp: imagen 5 MB, audio 16 MB, documento 100 MB;
+// aqui maximo 8 MB por archivo.
+router.post("/media", async (req, res) => {
+  try {
+    await ensureTablas();
+    const { nombre, mime, base64 } = req.body || {};
+    if (!base64) return res.status(400).json({ error: "Falta el archivo" });
+    const datos = String(base64).replace(/^data:[^,]*,/, "");
+    const bytes = Math.floor(datos.length * 3 / 4);
+    if (bytes > 8 * 1024 * 1024) return res.status(400).json({ error: "El archivo es demasiado grande (máximo 8 MB)" });
+    const token = crypto.randomBytes(24).toString("hex");
+    await db.run(`INSERT INTO wa_media (user_id, token, nombre, mime, datos, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      [req.user.id, token, String(nombre || "archivo").slice(0, 200), String(mime || "application/octet-stream").slice(0, 100), datos, ahora()]);
+    res.json({ ok: true, token, url: `${URL_PUBLICA}/api/whatsapp/media/${token}` });
+  } catch (e) { res.status(500).json({ error: "Error subiendo el archivo" }); }
+});
+
+// Pausar / reanudar las respuestas automaticas para un cliente
+router.post("/chats/:id/bot", async (req, res) => {
+  try {
+    await ensureTablas();
+    const r = await db.get(`UPDATE wa_contactos SET bot_pausado = ? WHERE id = ? AND user_id = ? RETURNING id`, [!!req.body?.pausado, req.params.id, req.user.id]);
+    if (!r) return res.status(404).json({ error: "No encontrado" });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: "Error" }); }
+});
+
 // ---------------- Templates y nuevo chat ----------------
 // Texto visible de un template (cuerpo); los que llevan variables {{1}} aun no se pueden enviar desde aqui
 function cuerpoTemplate(t) {
@@ -442,4 +620,17 @@ router.post("/nuevo-chat", async (req, res) => {
   }
 });
 
-module.exports = { router, webhookVerificar, webhookRecibir, ensureTablas, procesarCambio, VERIFY_TOKEN };
+async function mediaPublica(req, res) {
+  try {
+    await ensureTablas();
+    const t = String(req.params.token || "").replace(/[^a-f0-9]/gi, "");
+    const m = await db.get(`SELECT nombre, mime, datos FROM wa_media WHERE token = ?`, [t]);
+    if (!m) return res.sendStatus(404);
+    res.set("Content-Type", m.mime || "application/octet-stream");
+    res.set("Content-Disposition", `inline; filename="${encodeURIComponent(m.nombre || "archivo")}"`);
+    res.set("Cache-Control", "public, max-age=86400");
+    res.send(Buffer.from(m.datos, "base64"));
+  } catch (e) { res.sendStatus(500); }
+}
+
+module.exports = { mediaPublica, buscarRespuesta, router, webhookVerificar, webhookRecibir, ensureTablas, procesarCambio, VERIFY_TOKEN };

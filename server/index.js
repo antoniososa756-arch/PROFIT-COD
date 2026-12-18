@@ -131,6 +131,7 @@ app.use("/api/ads",          auth, planCheck, require("./routes/ads.routes"));
 // WhatBot: webhook de WhatsApp (lo llama Meta, sin Authorization; va firmado) y API del panel
 app.get("/api/whatsapp/webhook", (req, res) => require("./whatbot").webhookVerificar(req, res));
 app.post("/api/whatsapp/webhook", (req, res) => require("./whatbot").webhookRecibir(req, res));
+app.get("/api/whatsapp/media/:token", (req, res) => require("./whatbot").mediaPublica(req, res));
 app.use("/api/whatbot",      auth, require("./whatbot").router);
 app.use("/api/gastos-fijos", auth, planCheck, require("./routes/gastos-fijos.routes"));
 app.use("/api/impuestos",    auth, planCheck, require("./routes/impuestos.routes"));
