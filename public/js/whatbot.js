@@ -1225,7 +1225,7 @@
     };
   }
 
-  function editor(base, modo, conexiones, alGuardar) {
+  function editor(base, modo, conexiones, alGuardar, existentes = []) {
     document.getElementById("wbt-modal")?.remove();
     const editando = modo === "editar", soloVer = modo === "ver";
     const d = base ? JSON.parse(JSON.stringify(base)) : { conexion_id: conexiones[0]?.id, nombre: "", idioma: "es", categoria: "MARKETING", cabecera: { formato: "NONE", texto: "" }, cuerpo: "", pie: "", botones: [] };
@@ -1237,7 +1237,7 @@
     api("/respuestas").then((r) => { respuestas = r; const dl = ov.querySelector("#wbt-resp"); if (dl) dl.innerHTML = respuestas.map((x) => `<option value="${esc(x.titulo)}">`).join(""); }).catch(() => {});
     const dis = soloVer ? "disabled" : "";
     const bloqueado = editando || soloVer ? "disabled" : "";
-    const pintar = () => {
+    const pintarBase = () => {
       const h = d.cabecera;
       ov.innerHTML = `<div class="wbt-mc">
         <div class="wbt-mh"><b style="font-size:16px">📄 ${soloVer ? "Ver" : editando ? "Editar" : "Nuevo"} template</b><button data-cerrar style="border:none;background:none;font-size:24px;cursor:pointer;color:#6b7280;line-height:1">×</button></div>
@@ -1251,7 +1251,7 @@
                 <label>Nombre del template<input id="wbt-nombre" class="wbt-in" maxlength="500" value="${esc(d.nombre)}" placeholder="confirmacion_pedido" ${bloqueado}></label>
                 <label>Idioma<select id="wbt-idioma" class="wbt-in" ${bloqueado}>${Object.entries({ ...IDIOMAS, ...(IDIOMAS[d.idioma] ? {} : { [d.idioma]: d.idioma }) }).map(([k, v]) => `<option value="${esc(k)}" ${k === d.idioma ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
               </div>
-              ${bloqueado ? "" : "<small>Solo minúsculas, números y guion bajo (los espacios se convierten en _).</small>"}
+              ${bloqueado ? "" : "<small>Solo minúsculas, números y guion bajo (los espacios se convierten en _).</small>"}<small data-err="nombre"></small>
             </div>
             <div class="wbt-sec"><b>Categoría</b>
               <div class="wbt-op bajo">${[["MARKETING", "📣 Marketing"], ["UTILITY", "🧾 Utilidad"]].map(([k, v]) => `<button data-cat="${k}" class="${d.categoria === k ? "on" : ""}" ${dis}>${v}</button>`).join("")}</div>
@@ -1263,7 +1263,7 @@
               ${["IMAGE", "VIDEO", "DOCUMENT"].includes(h.formato) && !soloVer ? `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
                 <label class="wbt-b azul" style="display:inline-flex;flex-direction:row;align-items:center">📎 ${h.media || h.previa ? "Cambiar archivo" : "Subir archivo"}<input type="file" id="wbt-arch" accept="${ACEPTA[h.formato]}" style="display:none"></label>
                 <span style="font-size:12.5px;color:${h.media ? "#15803d" : "#6b7280"}">${h.subiendo ? "Subiendo…" : h.media ? "✓ " + esc(h.nombreArch || "Archivo subido") : h.previa ? "Se mantiene el archivo actual" : "Ningún archivo (máx. 8 MB)"}</span></div>
-                <small>Es el ejemplo que verá Meta al revisarlo. ${h.formato === "IMAGE" ? "JPG o PNG." : h.formato === "VIDEO" ? "MP4." : "PDF."}</small>` : ""}
+                <small>Es el ejemplo que verá Meta al revisarlo. ${h.formato === "IMAGE" ? "JPG o PNG." : h.formato === "VIDEO" ? "MP4." : "PDF."}</small>` : ""}<small data-err="cabecera"></small>
             </div>
             <div class="wbt-sec"><b>Mensaje</b>
               ${soloVer ? "" : `<div class="wbt-tool">
@@ -1271,10 +1271,10 @@
                 ${menuVars ? `<div class="wbt-vars">${VARIABLES.map((v) => `<button data-var="${v[0]}"><span>${v[1]}</span><code>{{${v[0]}}}</code></button>`).join("")}</div>` : ""}
               </div>`}
               <textarea id="wbt-cuerpo" class="wbt-in" maxlength="1024" placeholder="Hola {{nombre}}, hemos recibido tu pedido {{pedido}} 🎉" ${dis}>${esc(d.cuerpo)}</textarea>
-              <small><span id="wbt-cont">${d.cuerpo.length}</span>/1024 · Las variables se rellenan con los datos del pedido al enviarlo. El mensaje no puede empezar ni terminar con una variable.</small>
+              <small><span id="wbt-cont">${d.cuerpo.length}</span>/1024 · Las variables se rellenan con los datos del pedido al enviarlo. El mensaje no puede empezar ni terminar con una variable.</small><small data-err="cuerpo"></small>
             </div>
             <div class="wbt-sec"><b>Pie <small>(opcional)</small></b>
-              <input id="wbt-pie" class="wbt-in" maxlength="60" value="${esc(d.pie)}" placeholder="Texto pequeño al final (máx. 60)" ${dis}>
+              <input id="wbt-pie" class="wbt-in" maxlength="60" value="${esc(d.pie)}" placeholder="Texto pequeño al final (máx. 60)" ${dis}><small data-err="pie"></small>
             </div>
             <div class="wbt-sec"><b>Botones <small>(opcional, máx. 10)</small></b>
               ${d.botones.map((b, i) => `<div class="wbt-bot">
@@ -1285,17 +1285,87 @@
               </div>`).join("")}
               ${!soloVer && d.botones.length < 10 ? `<div class="wbt-tool"><button data-badd="respuesta">+ ↩ Respuesta rápida</button><button data-badd="url">+ ↗ Enlace</button><button data-badd="telefono">+ 📞 Llamada</button></div>` : ""}
               ${!d.botones.length && soloVer ? "<small>Sin botones</small>" : ""}
-              <datalist id="wbt-resp">${respuestas.map((x) => `<option value="${esc(x.titulo)}">`).join("")}</datalist>
+              <datalist id="wbt-resp">${respuestas.map((x) => `<option value="${esc(x.titulo)}">`).join("")}</datalist><small data-err="botones"></small>
             </div>
           </div>
           <div class="wbt-prev"><div style="font-weight:800;margin-bottom:8px">👁️ Vista previa</div><div id="wbt-vista">${burbuja(d)}</div>
-            <small style="display:block;margin-top:8px;color:#6b7280">Las variables se muestran con un dato de ejemplo.</small></div>
+            <small style="display:block;margin-top:8px;color:#6b7280">Las variables se muestran con un dato de ejemplo.</small>${soloVer ? "" : '<div id="wbt-modelos"></div>'}</div>
         </div>
-        <div style="padding:14px 22px;border-top:1px solid #e5e7eb;display:flex;justify-content:flex-end;gap:10px">
+        <div style="padding:14px 22px;border-top:1px solid #e5e7eb;display:flex;justify-content:flex-end;align-items:center;gap:10px"><span id="wbt-resumen" style="margin-right:auto;font-size:13px;font-weight:600"></span>
           <button data-cerrar class="wbt-b">${soloVer ? "Cerrar" : "Cancelar"}</button>
           ${soloVer ? "" : `<button id="wbt-guardar" class="wbt-b azul">📤 ${editando ? "Guardar y enviar a Meta" : "Enviar a revisión de Meta"}</button>`}
         </div></div>`;
     };
+    const pintar = () => { pintarBase(); mostrarErrores(); pintarModelos(); };
+    let intentado = false, modelos = [];
+    const esAdmin = typeof currentUser !== "undefined" && currentUser && currentUser.role === "Administrador";
+    const normNombre = (x) => String(x || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+
+    // Revisa lo mismo que Meta antes de enviarlo. vacio = solo se marca tras pulsar Enviar.
+    function validar() {
+      const e = [];
+      const add = (campo, msg, vacio) => e.push({ campo, msg, vacio: !!vacio });
+      if (!editando) {
+        const n = normNombre(d.nombre);
+        if (!n) add("nombre", "Ponle un nombre al template.", true);
+        else if (existentes.some((t) => t.name === n && t.language === d.idioma && (!d.conexion_id || t.conexion_id === d.conexion_id)))
+          add("nombre", `Ya tienes un template "${n}" en este idioma. Usa otro nombre.`);
+      }
+      const h = d.cabecera;
+      if (h.formato === "TEXT") {
+        if (!String(h.texto || "").trim()) add("cabecera", "Escribe el texto de la cabecera o elige “Ninguna”.", true);
+        else if (/\{\{/.test(h.texto)) add("cabecera", "La cabecera no puede llevar variables.");
+      } else if (["IMAGE", "VIDEO", "DOCUMENT"].includes(h.formato) && !h.media && !h.previa && !h.subiendo) add("cabecera", "Sube el archivo de la cabecera.", true);
+      const c = String(d.cuerpo || "");
+      const vars = [...c.matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)].map((m) => m[1]);
+      if (!c.trim()) add("cuerpo", "Escribe el mensaje.", true);
+      else {
+        if (/^\s*\{\{[^{}]*\}\}/.test(c) || /\{\{[^{}]*\}\}\s*$/.test(c)) add("cuerpo", "No puede empezar ni terminar con una variable: añade texto antes y después.");
+        if (/\}\}\s*\{\{/.test(c)) add("cuerpo", "No pongas dos variables seguidas: sepáralas con texto.");
+        if ((c.match(/\{/g) || []).length !== (c.match(/\}/g) || []).length) add("cuerpo", "Hay una llave { } sin cerrar: las variables se escriben así: {{nombre}}.");
+        const num = vars.filter((v) => /^\d+$/.test(v)), nom = vars.filter((v) => !/^\d+$/.test(v));
+        if (num.length && nom.length) add("cuerpo", "No mezcles variables numeradas ({{1}}) con variables por nombre ({{nombre}}).");
+        const malas = [...new Set(nom.filter((v) => !EJEMPLO[v]))];
+        if (malas.length) add("cuerpo", `Variable desconocida: ${malas.map((v) => "{{" + v + "}}").join(", ")}. Usa “Insertar variable”.`);
+      }
+      if (/\{\{/.test(d.pie || "")) add("pie", "El pie no puede llevar variables.");
+      const textos = d.botones.map((b) => String(b.texto || "").trim().toLowerCase());
+      d.botones.forEach((b, i) => {
+        const n = "Botón " + (i + 1);
+        if (!String(b.texto || "").trim()) add("botones", n + ": escribe el texto.", true);
+        if (b.tipo === "url" && !/^https?:\/\/\S+\.\S+$/i.test(String(b.url || "").trim())) add("botones", n + ": el enlace debe empezar por https:// y ser válido.", !String(b.url || "").trim());
+        if (b.tipo === "telefono" && String(b.telefono || "").replace(/\D/g, "").length < 8) add("botones", n + ": escribe el teléfono con el prefijo del país (+34…).", !String(b.telefono || "").trim());
+      });
+      if (textos.some((t, i) => t && textos.indexOf(t) !== i)) add("botones", "Hay dos botones con el mismo texto: Meta no lo permite.");
+      if (d.botones.filter((b) => b.tipo === "url").length > 2) add("botones", "Máximo 2 botones de enlace.");
+      if (d.botones.filter((b) => b.tipo === "telefono").length > 1) add("botones", "Máximo 1 botón de llamada.");
+      return e;
+    }
+    function mostrarErrores() {
+      const errs = validar().filter((x) => intentado || !x.vacio);
+      ov.querySelectorAll("[data-err]").forEach((el) => {
+        const mios = errs.filter((x) => x.campo === el.dataset.err);
+        let html = mios.map((x) => `<span style="display:block;color:#dc2626;font-weight:600">⚠️ ${esc(x.msg)}</span>`).join("");
+        if (el.dataset.err === "nombre" && !editando && d.nombre && normNombre(d.nombre) !== d.nombre && normNombre(d.nombre))
+          html = `<span style="display:block;color:#0369a1;font-weight:600">Se guardará como: ${esc(normNombre(d.nombre))}</span>` + html;
+        el.innerHTML = html;
+      });
+      const r = ov.querySelector("#wbt-resumen");
+      if (r) r.innerHTML = soloVer ? "" : errs.length ? `<span style="color:#dc2626">⚠️ ${errs.length === 1 ? "1 cosa por corregir" : errs.length + " cosas por corregir"}</span>` : intentado || d.cuerpo ? '<span style="color:#16a34a">✓ Todo correcto</span>' : "";
+    }
+    function pintarModelos() {
+      const cont = ov.querySelector("#wbt-modelos");
+      if (!cont) return;
+      cont.innerHTML = `<div style="margin-top:18px;border:1px solid #e5e7eb;border-radius:12px;padding:12px 14px">
+        <div style="font-weight:800;margin-bottom:4px">📚 Plantillas predeterminadas</div>
+        <small style="display:block;color:#6b7280;margin-bottom:10px">Pulsa una para rellenar el template con ella. Luego puedes cambiar lo que quieras.</small>
+        ${modelos.length ? modelos.map((m) => `<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
+          <button data-modelo="${m.id}" style="flex:1;text-align:left;min-height:36px;padding:6px 11px;border:1px solid #bae6fd;background:#f8fcff;border-radius:9px;font:inherit;font-size:13px;font-weight:700;color:#0369a1;cursor:pointer">${esc(m.titulo)}<span style="display:block;font-size:11.5px;font-weight:500;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px">${esc(String(m.datos.cuerpo || "").slice(0, 70))}</span></button>
+          ${esAdmin ? `<button class="wbt-acc" data-modborrar="${m.id}" title="Quitar de predeterminadas" style="color:#dc2626">🗑️</button>` : ""}</div>`).join("") : '<small style="color:#9ca3af">Aún no hay plantillas predeterminadas.</small>'}
+        ${esAdmin ? '<button id="wbt-modguardar" class="wbt-b" style="width:100%;margin-top:8px">⭐ Guardar este como predeterminada</button><small style="display:block;margin-top:6px;color:#6b7280">Solo tú (admin) ves este botón. Las predeterminadas les salen a todos los usuarios.</small>' : ""}
+      </div>`;
+    }
+    const cargarModelos = () => api("/modelos").then((r) => { modelos = r; pintarModelos(); }).catch(() => {});
     const leer = () => {
       const q = (s) => ov.querySelector(s);
       if (q("#wbt-con")) d.conexion_id = Number(q("#wbt-con").value);
@@ -1308,7 +1378,7 @@
       ov.querySelectorAll("[data-burl]").forEach((x) => { d.botones[+x.dataset.burl].url = x.value; });
       ov.querySelectorAll("[data-btel]").forEach((x) => { d.botones[+x.dataset.btel].telefono = x.value; });
     };
-    const vista = () => { const v = ov.querySelector("#wbt-vista"); if (v) v.innerHTML = burbuja(d); const c = ov.querySelector("#wbt-cont"); if (c) c.textContent = d.cuerpo.length; };
+    const vista = () => { const v = ov.querySelector("#wbt-vista"); if (v) v.innerHTML = burbuja(d); const c = ov.querySelector("#wbt-cont"); if (c) c.textContent = d.cuerpo.length; mostrarErrores(); };
     let sel = [0, 0];
     const insertar = (antes, despues = "") => {
       const [a, b] = sel;
@@ -1318,6 +1388,7 @@
       const pos = b + antes.length + despues.length; t2.setSelectionRange(pos, pos);
     };
     pintar();
+    if (!soloVer) cargarModelos();
     // Recordar donde estaba el cursor del mensaje (al abrir el menu de variables se pierde el foco)
     const guardarSel = (e) => { if (e.target.id === "wbt-cuerpo") sel = [e.target.selectionStart, e.target.selectionEnd]; };
     ov.addEventListener("keyup", guardarSel); ov.addEventListener("mouseup", guardarSel);
@@ -1325,6 +1396,35 @@
     ov.addEventListener("click", async (e) => {
       if (e.target === ov || e.target.closest("[data-cerrar]")) { ov.remove(); return; }
       if (soloVer) return;
+      const mo = e.target.closest("[data-modelo],[data-modborrar],#wbt-modguardar");
+      if (mo) {
+        leer();
+        if (mo.dataset.modelo) {
+          const m = modelos.find((x) => String(x.id) === mo.dataset.modelo);
+          if (!m) return;
+          if (d.cuerpo.trim() && !confirm("Se reemplazará lo que has escrito por la plantilla “" + m.titulo + "”. ¿Seguir?")) return;
+          const x = m.datos, xc = x.cabecera || {};
+          if (!editando) { d.nombre = x.nombre || d.nombre; d.idioma = x.idioma || d.idioma; }
+          d.categoria = x.categoria || "MARKETING";
+          d.cabecera = { formato: xc.formato || "NONE", texto: xc.texto || "", media: xc.media || undefined, nombreArch: xc.media ? "Archivo de la plantilla" : "",
+            local: xc.formato === "IMAGE" && xc.media ? (typeof API_BASE !== "undefined" ? API_BASE : "") + "/api/whatsapp/media/" + xc.media : "" };
+          d.cuerpo = x.cuerpo || ""; d.pie = x.pie || ""; d.botones = JSON.parse(JSON.stringify(x.botones || []));
+          pintar();
+        } else if (mo.dataset.modborrar) {
+          if (!confirm("¿Quitar esta plantilla predeterminada? Dejará de salirles a los usuarios.")) return;
+          api("/modelos/" + mo.dataset.modborrar, { method: "DELETE" }).then(cargarModelos).catch((er) => aviso("Error", er.message, true));
+        } else {
+          if (!d.cuerpo.trim()) return aviso("Falta el mensaje", "Escribe el mensaje antes de guardarla.", true);
+          if (["IMAGE", "VIDEO", "DOCUMENT"].includes(d.cabecera.formato) && !d.cabecera.media) return aviso("Falta el archivo", "Sube el archivo de la cabecera para guardarlo en la plantilla.", true);
+          const titulo = prompt("Título de la plantilla predeterminada (lo verán los usuarios):", d.nombre ? normNombre(d.nombre).replace(/_/g, " ") : "");
+          if (!titulo || !titulo.trim()) return;
+          api("/modelos", { method: "POST", body: JSON.stringify({ titulo, datos: { nombre: normNombre(d.nombre), idioma: d.idioma, categoria: d.categoria,
+            cabecera: { formato: d.cabecera.formato, texto: d.cabecera.texto, media: d.cabecera.media }, cuerpo: d.cuerpo, pie: d.pie, botones: d.botones } }) })
+            .then(() => { aviso("Guardada", "Ya les sale a todos los usuarios como plantilla predeterminada."); cargarModelos(); })
+            .catch((er) => aviso("No se pudo guardar", er.message, true));
+        }
+        return;
+      }
       const el = e.target.closest("[data-cat],[data-cab],[data-varmenu],[data-var],[data-marca],[data-badd],[data-bquitar],#wbt-guardar");
       if (!el) { if (menuVars && !e.target.closest(".wbt-vars")) { menuVars = false; leer(); pintar(); } return; }
       leer();
@@ -1341,6 +1441,13 @@
       else if (el.dataset.bquitar) d.botones.splice(+el.dataset.bquitar, 1);
       else if (el.id === "wbt-guardar") {
         if (d.cabecera.subiendo) return aviso("Espera", "Aún se está subiendo el archivo.", true);
+        intentado = true;
+        const errs = validar();
+        if (errs.length) {
+          mostrarErrores();
+          ov.querySelector("[data-err]:not(:empty)")?.scrollIntoView({ behavior: "smooth", block: "center" });
+          return aviso("Revisa el template", errs[0].msg, true);
+        }
         el.disabled = true; el.textContent = "Enviando a Meta…";
         try {
           const cuerpo = JSON.stringify({ conexion_id: d.conexion_id, nombre: d.nombre, idioma: d.idioma, categoria: d.categoria,
@@ -1426,9 +1533,9 @@
       if (!b) return;
       const t = visibles()[Number(b.dataset.ver ?? b.dataset.editar ?? b.dataset.duplicar ?? b.dataset.borrar)];
       if (!t) return;
-      if (b.dataset.ver) editor(aEditor(t), "ver", datos.conexiones, cargar);
-      else if (b.dataset.editar) editor(aEditor(t), "editar", datos.conexiones, cargar);
-      else if (b.dataset.duplicar) editor(aEditor(t), "duplicar", datos.conexiones, cargar);
+      if (b.dataset.ver) editor(aEditor(t), "ver", datos.conexiones, cargar, datos.templates);
+      else if (b.dataset.editar) editor(aEditor(t), "editar", datos.conexiones, cargar, datos.templates);
+      else if (b.dataset.duplicar) editor(aEditor(t), "duplicar", datos.conexiones, cargar, datos.templates);
       else if (confirm(`¿Eliminar el template "${t.name}"? Se borra también en Meta y no se puede deshacer.`)) {
         try { await api(`/templates/${t.id}?conexion_id=${t.conexion_id}&nombre=${encodeURIComponent(t.name)}`, { method: "DELETE" }); aviso("Eliminado", "Template eliminado en Meta."); cargar(); }
         catch (er) { aviso("No se pudo eliminar", er.message, true); }
@@ -1441,7 +1548,7 @@
     });
     return {
       sincronizar: cargar,
-      nuevo: () => datos.conexiones.length ? editor(null, "nuevo", datos.conexiones, cargar) : aviso("Sin número", "Primero conecta tu número en Integraciones.", true),
+      nuevo: () => datos.conexiones.length ? editor(null, "nuevo", datos.conexiones, cargar, datos.templates) : aviso("Sin número", "Primero conecta tu número en Integraciones.", true),
     };
   };
 })();

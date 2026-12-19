@@ -94,6 +94,14 @@ async function ensureTablas() {
     datos TEXT NOT NULL,
     created_at TEXT
   )`);
+  // Plantillas predeterminadas: el admin las crea y cualquier usuario las usa como base
+  await db.run(`CREATE TABLE IF NOT EXISTS wa_modelos (
+    id SERIAL PRIMARY KEY,
+    titulo TEXT NOT NULL,
+    datos TEXT NOT NULL,
+    media TEXT,
+    created_at TEXT
+  )`);
   tablasListas = true;
 }
 
@@ -665,7 +673,7 @@ async function componentesDesde(userId, token, d, original) {
   } else if (fmt !== "NONE") {
     let handle;
     if (h.media) {
-      const m = await db.get(`SELECT nombre, mime, datos FROM wa_media WHERE token = ? AND user_id = ?`, [h.media, userId]);
+      const m = await db.get(`SELECT nombre, mime, datos FROM wa_media WHERE token = ? AND (user_id = ? OR token IN (SELECT media FROM wa_modelos WHERE media IS NOT NULL))`, [h.media, userId]);
       if (!m) err("No se encontró el archivo de la cabecera; vuelve a subirlo");
       handle = await subirHandle(token, Buffer.from(m.datos, "base64"), m.mime, m.nombre);
     } else {
@@ -800,6 +808,44 @@ router.delete("/templates/:tid", async (req, res) => {
     await graph("DELETE", `${con.waba_id}/message_templates?name=${nombre}&hsm_id=${soloDigitos(req.params.tid)}`, descifrar(con.token_cifrado));
     res.json({ ok: true });
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+});
+
+// ---------------- Plantillas predeterminadas (las crea el admin, las ven todos) ----------------
+router.get("/modelos", async (req, res) => {
+  try {
+    await ensureTablas();
+    const filas = await db.all(`SELECT id, titulo, datos, media FROM wa_modelos ORDER BY titulo`);
+    res.json(filas.map((f) => ({ id: f.id, titulo: f.titulo, datos: JSON.parse(f.datos || "{}") })));
+  } catch (e) { res.status(500).json({ error: "Error cargando las plantillas predeterminadas" }); }
+});
+
+router.post("/modelos", async (req, res) => {
+  try {
+    if (req.user?.role !== "admin") return res.status(403).json({ error: "Solo el administrador" });
+    await ensureTablas();
+    const { titulo, datos } = req.body || {};
+    const t = String(titulo || "").trim().slice(0, 120);
+    if (!t) return res.status(400).json({ error: "Ponle un título" });
+    if (!datos || !String(datos.cuerpo || "").trim()) return res.status(400).json({ error: "La plantilla necesita un mensaje" });
+    const limpio = {
+      nombre: String(datos.nombre || "").slice(0, 500), idioma: String(datos.idioma || "es").slice(0, 10),
+      categoria: datos.categoria === "UTILITY" ? "UTILITY" : "MARKETING",
+      cabecera: { formato: FORMATOS.includes(datos.cabecera?.formato) ? datos.cabecera.formato : "NONE", texto: String(datos.cabecera?.texto || "").slice(0, 60), media: datos.cabecera?.media || null },
+      cuerpo: String(datos.cuerpo).slice(0, 1024), pie: String(datos.pie || "").slice(0, 60),
+      botones: (Array.isArray(datos.botones) ? datos.botones : []).slice(0, 10).map((b) => ({ tipo: b.tipo, texto: String(b.texto || "").slice(0, 25), url: b.url || "", telefono: b.telefono || "" })),
+    };
+    const r = await db.get(`INSERT INTO wa_modelos (titulo, datos, media, created_at) VALUES (?, ?, ?, ?) RETURNING id`, [t, JSON.stringify(limpio), limpio.cabecera.media, ahora()]);
+    res.json({ ok: true, id: r.id });
+  } catch (e) { res.status(500).json({ error: "Error guardando la plantilla" }); }
+});
+
+router.delete("/modelos/:id", async (req, res) => {
+  try {
+    if (req.user?.role !== "admin") return res.status(403).json({ error: "Solo el administrador" });
+    await ensureTablas();
+    await db.run(`DELETE FROM wa_modelos WHERE id = ?`, [req.params.id]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: "Error" }); }
 });
 
 async function mediaPublica(req, res) {
