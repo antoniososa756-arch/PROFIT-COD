@@ -102,6 +102,16 @@ async function ensureTablas() {
     media TEXT,
     created_at TEXT
   )`);
+  await db.run(`CREATE TABLE IF NOT EXISTS wa_plantillas_info (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    conexion_id INTEGER NOT NULL,
+    nombre TEXT NOT NULL,
+    idioma TEXT NOT NULL,
+    tipo TEXT,
+    media TEXT,
+    UNIQUE (conexion_id, nombre, idioma)
+  )`);
   tablasListas = true;
 }
 
@@ -422,7 +432,7 @@ router.get("/chats", async (req, res) => {
   try {
     await ensureTablas();
     const filas = await db.all(
-      `SELECT ct.id, ct.wa_id, ct.nombre, ct.ultimo_entrante, ct.ultimo_at, ct.ultimo_texto, ct.ultimo_de, ct.no_leidos, ct.created_at, ct.bot_pausado,
+      `SELECT ct.id, ct.wa_id, ct.nombre, ct.ultimo_entrante, ct.ultimo_at, ct.ultimo_texto, ct.ultimo_de, ct.no_leidos, ct.created_at, ct.bot_pausado, ct.conexion_id,
               cx.numero AS numero_negocio, cx.nombre AS nombre_negocio
        FROM wa_contactos ct JOIN wa_conexiones cx ON cx.id = ct.conexion_id
        WHERE ct.user_id = ? ORDER BY ct.ultimo_at DESC NULLS LAST LIMIT 500`, [req.user.id]);
@@ -752,6 +762,9 @@ router.get("/templates", async (req, res) => {
         }
       } catch (e) { errores.push(`${c.numero}: ${e.message}`); }
     }
+    const info = await db.all(`SELECT conexion_id, nombre, idioma, tipo FROM wa_plantillas_info WHERE user_id = ?`, [req.user.id]);
+    const tipoDe = new Map(info.map((i) => [`${i.conexion_id}|${i.nombre}|${i.idioma}`, i.tipo]));
+    for (const t of out) t.tipo = tipoDe.get(`${t.conexion_id}|${t.name}|${t.language}`) || "automatico";
     res.json({ templates: out, conexiones: cons.map((c) => ({ id: c.id, numero: c.numero, nombre: c.nombre })), errores });
   } catch (e) { res.status(500).json({ error: "Error cargando los templates" }); }
 });
@@ -771,6 +784,7 @@ router.post("/templates", async (req, res) => {
     const cuerpo = { name: nombre, language: idioma, category: categoria, components: comps };
     if (nombrados) cuerpo.parameter_format = "NAMED";
     const r = await graph("POST", `${con.waba_id}/message_templates`, token, cuerpo);
+    await guardarInfo(req.user.id, con.id, nombre, idioma, { tipo: d.tipo === "respuesta" ? "respuesta" : "automatico", media: d.cabecera?.media || null });
     res.json({ ok: true, id: r.id, estado: r.status, nombre });
   } catch (e) {
     console.error("[whatbot] crear template:", e.message);
@@ -786,12 +800,14 @@ router.put("/templates/:tid", async (req, res) => {
     const con = await conexionDe(req.user.id, d.conexion_id);
     const token = descifrar(con.token_cifrado);
     const tid = soloDigitos(req.params.tid);
-    const original = await graph("GET", `${tid}?fields=id,name,status,category,components`, token);
+    const original = await graph("GET", `${tid}?fields=id,name,language,status,category,components`, token);
+    if (!d.idioma) d.idioma = original.language;
     const { comps, nombrados } = await componentesDesde(req.user.id, token, d, original);
     const cuerpo = { components: comps };
     if (nombrados) cuerpo.parameter_format = "NAMED";
     if (["MARKETING", "UTILITY"].includes(d.categoria) && d.categoria !== original.category) cuerpo.category = d.categoria;
     await graph("POST", tid, token, cuerpo);
+    if (original.name && d.idioma) await guardarInfo(req.user.id, con.id, original.name, d.idioma, { media: d.cabecera?.media || undefined });
     res.json({ ok: true });
   } catch (e) {
     console.error("[whatbot] editar template:", e.message);
@@ -806,8 +822,84 @@ router.delete("/templates/:tid", async (req, res) => {
     const nombre = String(req.query.nombre || "").replace(/[^a-z0-9_]/g, "");
     if (!nombre) return res.status(400).json({ error: "Falta el nombre del template" });
     await graph("DELETE", `${con.waba_id}/message_templates?name=${nombre}&hsm_id=${soloDigitos(req.params.tid)}`, descifrar(con.token_cifrado));
+    await db.run(`DELETE FROM wa_plantillas_info WHERE conexion_id = ? AND nombre = ?`, [con.id, nombre]);
     res.json({ ok: true });
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+});
+
+
+async function guardarInfo(userId, conexionId, nombre, idioma, { tipo, media }) {
+  await db.run(
+    `INSERT INTO wa_plantillas_info (user_id, conexion_id, nombre, idioma, tipo, media) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (conexion_id, nombre, idioma) DO UPDATE SET
+       tipo = COALESCE(EXCLUDED.tipo, wa_plantillas_info.tipo), media = COALESCE(EXCLUDED.media, wa_plantillas_info.media)`,
+    [userId, conexionId, nombre, idioma, tipo || null, media || null]);
+}
+
+// Mover un template entre "Templates automaticos" y "Templates respuestas" (solo en ProfitCOD; en Meta es el mismo)
+router.post("/templates/tipo", async (req, res) => {
+  try {
+    await ensureTablas();
+    const { conexion_id, nombre, idioma, tipo } = req.body || {};
+    const con = await conexionDe(req.user.id, conexion_id);
+    await guardarInfo(req.user.id, con.id, String(nombre || ""), String(idioma || ""), { tipo: tipo === "respuesta" ? "respuesta" : "automatico" });
+    res.json({ ok: true });
+  } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+});
+
+// Enviar un template aprobado dentro de un chat (sirve aunque hayan pasado las 24 h)
+router.post("/chats/:id/template", async (req, res) => {
+  try {
+    await ensureTablas();
+    const ct = await db.get(`SELECT * FROM wa_contactos WHERE id = ? AND user_id = ?`, [req.params.id, req.user.id]);
+    if (!ct) return res.status(404).json({ error: "Chat no encontrado" });
+    const con = await conexionDe(req.user.id, ct.conexion_id);
+    const token = descifrar(con.token_cifrado);
+    const { nombre, idioma } = req.body || {};
+    const valores = (req.body && req.body.valores) || {};
+    const lista = await graph("GET", `${con.waba_id}/message_templates?name=${encodeURIComponent(String(nombre || ""))}&fields=name,language,status,components,parameter_format&limit=50`, token);
+    const t = (lista.data || []).find((x) => x.name === nombre && x.language === idioma);
+    if (!t) return res.status(404).json({ error: "Ese template ya no existe en Meta" });
+    if (t.status !== "APPROVED") return res.status(400).json({ error: "Ese template aún no está aprobado por Meta" });
+
+    const comps = [];
+    const H = (t.components || []).find((x) => x.type === "HEADER");
+    if (H && ["IMAGE", "VIDEO", "DOCUMENT"].includes(H.format)) {
+      const info = await db.get(`SELECT media FROM wa_plantillas_info WHERE conexion_id = ? AND nombre = ? AND idioma = ?`, [con.id, t.name, t.language]);
+      const link = info?.media ? `${URL_PUBLICA}/api/whatsapp/media/${info.media}` : H.example?.header_handle?.[0];
+      if (!link) return res.status(400).json({ error: "No se encontró el archivo de la cabecera de este template" });
+      const k = H.format.toLowerCase();
+      comps.push({ type: "header", parameters: [{ type: k, [k]: { link } }] });
+    }
+    const B = (t.components || []).find((x) => x.type === "BODY");
+    let texto = B ? B.text || "" : "";
+    const vars = [...new Set(nombresVars(texto))];
+    if (vars.length) {
+      const falta = vars.filter((v) => !String(valores[v] ?? "").trim());
+      if (falta.length) return res.status(400).json({ error: "Rellena: " + falta.map((v) => "{{" + v + "}}").join(", ") });
+      const posicional = vars.every((v) => /^\d+$/.test(v));
+      const orden = posicional ? vars.map(Number).sort((a, b) => a - b).map(String) : vars;
+      comps.push({ type: "body", parameters: orden.map((v) => posicional
+        ? { type: "text", text: String(valores[v]).slice(0, 1000) }
+        : { type: "text", parameter_name: v, text: String(valores[v]).slice(0, 1000) }) });
+      texto = texto.replace(RE_VAR, (m, v) => String(valores[v] ?? m));
+    }
+    const cuerpo = { messaging_product: "whatsapp", to: ct.wa_id, type: "template", template: { name: t.name, language: { code: t.language } } };
+    if (comps.length) cuerpo.template.components = comps;
+    const r = await graph("POST", `${con.phone_number_id}/messages`, token, cuerpo);
+    const wamid = r.messages && r.messages[0] && r.messages[0].id;
+    const at = ahora();
+    const visible = texto.trim() || `[Template: ${t.name}]`;
+    await db.run(
+      `INSERT INTO wa_mensajes (user_id, conexion_id, contacto_id, direccion, tipo, texto, wamid, estado, por, created_at)
+       VALUES (?, ?, ?, 'out', 'template', ?, ?, 'enviado', ?, ?)`,
+      [req.user.id, con.id, ct.id, visible, wamid || null, req.user.email || "Admin", at]);
+    await db.run(`UPDATE wa_contactos SET ultimo_at = ?, ultimo_texto = ?, ultimo_de = 'agente' WHERE id = ?`, [at, visible.slice(0, 300), ct.id]);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error("[whatbot] enviar template:", e.message);
+    res.status(e.status || 400).json({ error: e.message });
+  }
 });
 
 // ---------------- Plantillas predeterminadas (las crea el admin, las ven todos) ----------------

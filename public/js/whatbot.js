@@ -85,7 +85,7 @@
       etiqueta: "", noLeidos: x.no_leidos || 0, desde: x.created_at, ultimaVez: x.ultimo_entrante || x.ultimo_at || x.created_at,
       idioma: "—", pais: paisDe(x.wa_id), zona: "—", email: "", estadoBot: x.bot_pausado ? "pausado" : "activo",
       mensajes: previo?.mensajes || [], _ultTexto: x.ultimo_texto || "", _ultAt: x.ultimo_at || x.created_at,
-      _ultDe: x.ultimo_de || "cliente", _ultEntrante: x.ultimo_entrante, _cargado: previo?._cargado || false,
+      _ultDe: x.ultimo_de || "cliente", _ultEntrante: x.ultimo_entrante, _con: x.conexion_id, _cargado: previo?._cargado || false,
     };
   }
   function mensajeAMsg(m) {
@@ -340,12 +340,16 @@
       </div>
       <div class="wb-msgs" id="wb-msgs">${htmlMensajes(c)}</div>
       <div class="wb-composer">
+        ${st.real && !nota && !ventanaAbierta(c) ? `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 8px;padding:9px 12px;border-radius:10px;background:#fef3c7;color:#92400e;font-size:12.5px;line-height:1.45">
+          <span style="flex:1;min-width:200px">⏰ Han pasado más de 24 h desde el último mensaje del cliente: Meta solo deja escribirle con un <b>template aprobado</b>.</span>
+          <button id="wb-tpl2" style="height:32px;padding:0 13px;border:none;border-radius:8px;background:#0ea5e9;color:#fff;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer">📄 Enviar template</button></div>` : ""}
         <div class="wb-tabs">
           <button class="wb-tab ${!nota ? "activo" : ""}" data-modo="responder">Responder</button>
           <button class="wb-tab nota ${nota ? "activo" : ""}" data-modo="nota">Nota interna</button>
         </div>
         <div class="wb-escribir ${nota ? "nota" : ""}">
           <button class="wb-mini" title="Adjuntar">${ICO.adjuntar}</button>
+          ${nota ? "" : '<button class="wb-mini" id="wb-tpl" title="Enviar un template" style="font-size:15px">📄</button>'}
           <textarea id="wb-texto" rows="1" placeholder="${nota ? "Escribe una nota interna (el cliente no la ve)…" : "Escribe un mensaje… (Enter para enviar, Mayús+Enter salto de línea)"}"></textarea>
           <button class="wb-mini" title="Emoji">${ICO.emoji}</button>
           <button class="wb-mini" title="Nota de voz">${ICO.micro}</button>
@@ -445,6 +449,83 @@
     if (st.real) c.mensajes.push(notasLocales[c.id][notasLocales[c.id].length - 1]);
     pintar();
     raiz.querySelector("#wb-texto")?.focus();
+  }
+
+  // ---------------- Enviar template dentro de un chat (sirve pasadas las 24 h) ----------------
+  async function abrirEnviarTemplate(c) {
+    if (!c) return;
+    const aviso = (t, m, err) => (typeof showToast === "function" ? showToast(t, m, err ? "#dc2626" : "#22c55e") : alert(m));
+    document.getElementById("wb-tpl-modal")?.remove();
+    const ov = document.createElement("div");
+    ov.id = "wb-tpl-modal";
+    ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:99999;padding:16px";
+    document.body.appendChild(ov);
+    let lista = null, error = "", elegido = null, valores = {};
+    const varsDe = (t) => [...new Set([...(((t.components || []).find((x) => x.type === "BODY") || {}).text || "").matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)].map((m) => m[1]))];
+    const NOMBRES = { nombre: "Nombre del cliente", pedido: "Número de pedido", total: "Total del pedido", productos: "Productos", direccion: "Dirección", ciudad: "Ciudad", cp: "Código postal", telefono: "Teléfono", seguimiento: "Nº de seguimiento", tienda: "Nombre de la tienda" };
+    const cuerpoDe = (t) => (((t.components || []).find((x) => x.type === "BODY") || {}).text || "");
+    const pintarM = () => {
+      const resp = (lista || []).filter((t) => t.tipo === "respuesta"), otros = (lista || []).filter((t) => t.tipo !== "respuesta");
+      const fila = (t) => `<button data-t="${esc(t.id)}" style="display:block;width:100%;text-align:left;padding:9px 12px;margin-bottom:6px;border:1.5px solid ${elegido === t ? "#0ea5e9" : "#e5e7eb"};background:${elegido === t ? "#f0f9ff" : "#fff"};border-radius:10px;font:inherit;cursor:pointer">
+        <b style="font-size:13px">${esc(t.name)}</b> <small style="color:#6b7280">${esc(t.language)}</small>
+        <span style="display:block;font-size:12px;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(cuerpoDe(t).slice(0, 110))}</span></button>`;
+      const vars = elegido ? varsDe(elegido) : [];
+      const previa = elegido ? esc(cuerpoDe(elegido)).replace(/\{\{\s*([^{}]*?)\s*\}\}/g, (m, v) => `<b style="background:#e0f2fe;color:#0369a1;border-radius:4px;padding:0 3px">${esc(valores[v] || "{{" + v + "}}")}</b>`) : "";
+      ov.innerHTML = `<div style="background:#fff;color:#1f2937;border-radius:16px;width:100%;max-width:640px;max-height:92vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3)">
+        <div style="padding:16px 20px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;justify-content:space-between">
+          <b style="font-size:16px">📄 Enviar template a ${esc(c.nombre)}</b>
+          <button data-cerrar style="border:none;background:none;font-size:22px;cursor:pointer;color:#6b7280;line-height:1">×</button></div>
+        <div style="padding:16px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;font-size:13.5px">
+          ${lista === null ? '<div style="padding:30px;text-align:center;color:#6b7280">Cargando templates aprobados…</div>' : error ? `<div style="color:#dc2626">${esc(error)}</div>` :
+          !lista.length ? '<div style="padding:20px;text-align:center;color:#6b7280">No tienes templates aprobados para este número. Créalos en <b>Automatizaciones → Templates respuestas</b>.</div>' : `
+          ${resp.length ? `<div><div style="font-weight:800;margin-bottom:6px">🗂️ Templates respuestas</div>${resp.map(fila).join("")}</div>` : ""}
+          ${otros.length ? `<details ${resp.length ? "" : "open"}><summary style="cursor:pointer;font-weight:800;margin-bottom:6px">Otros templates aprobados (${otros.length})</summary>${otros.map(fila).join("")}</details>` : ""}
+          ${elegido ? `<div style="border-top:1px solid #e5e7eb;padding-top:12px;display:flex;flex-direction:column;gap:10px">
+            ${vars.length ? `<b>Rellena los datos</b>${vars.map((v) => `<label style="display:flex;flex-direction:column;gap:4px;font-weight:600">${esc(NOMBRES[v] || "Variable {{" + v + "}}")}
+              <input data-v="${esc(v)}" value="${esc(valores[v] || "")}" style="height:38px;border:1px solid #d1d5db;border-radius:9px;padding:0 12px;font:inherit;font-weight:500"></label>`).join("")}` : ""}
+            <div style="background:#e5ddd5;border-radius:12px;padding:12px"><div id="wb-tpl-previa" style="background:#fff;border-radius:0 10px 10px 10px;padding:9px 11px;white-space:pre-wrap;max-width:420px;font-size:13.5px">${previa}</div></div>
+          </div>` : ""}`}
+        </div>
+        <div style="padding:14px 20px;border-top:1px solid #e5e7eb;display:flex;justify-content:flex-end;gap:10px">
+          <button data-cerrar style="height:40px;padding:0 16px;border:1px solid #d1d5db;background:#fff;border-radius:10px;font:inherit;font-weight:700;cursor:pointer">Cancelar</button>
+          <button id="wb-tpl-enviar" ${elegido ? "" : "disabled"} style="height:40px;padding:0 18px;border:none;background:#0ea5e9;color:#fff;border-radius:10px;font:inherit;font-weight:800;cursor:pointer;opacity:${elegido ? 1 : .5}">📤 Enviar</button>
+        </div></div>`;
+    };
+    pintarM();
+    try {
+      const r = await api("/templates");
+      lista = (r.templates || []).filter((t) => t.status === "APPROVED" && (!c._con || t.conexion_id === c._con));
+    } catch (e) { error = e.message; lista = []; }
+    pintarM();
+    ov.addEventListener("input", (e) => {
+      const v = e.target.dataset.v;
+      if (!v) return;
+      valores[v] = e.target.value;
+      const p = ov.querySelector("#wb-tpl-previa");
+      if (p) p.innerHTML = esc(cuerpoDe(elegido)).replace(/\{\{\s*([^{}]*?)\s*\}\}/g, (m, k) => `<b style="background:#e0f2fe;color:#0369a1;border-radius:4px;padding:0 3px">${esc(valores[k] || "{{" + k + "}}")}</b>`);
+    });
+    ov.addEventListener("click", async (e) => {
+      if (e.target === ov || e.target.closest("[data-cerrar]")) { ov.remove(); return; }
+      const t = e.target.closest("[data-t]");
+      if (t) {
+        elegido = lista.find((x) => String(x.id) === t.dataset.t);
+        valores = {};
+        if (varsDe(elegido).includes("nombre") && !/^\+?\d[\d\s]*$/.test(c.nombre)) valores.nombre = c.nombre;
+        pintarM();
+        return;
+      }
+      const btn = e.target.closest("#wb-tpl-enviar");
+      if (!btn || !elegido) return;
+      const falta = varsDe(elegido).filter((v) => !String(valores[v] || "").trim());
+      if (falta.length) return aviso("Faltan datos", "Rellena: " + falta.map((v) => NOMBRES[v] || v).join(", "), true);
+      btn.disabled = true; btn.textContent = "Enviando…";
+      try {
+        await api("/chats/" + c.id + "/template", { method: "POST", body: JSON.stringify({ nombre: elegido.name, idioma: elegido.language, valores }) });
+        ov.remove();
+        aviso("Enviado", "Template enviado. Cuando el cliente conteste, podrás escribirle libremente.");
+        await cargarMensajes(c); await cargarChats(); refrescarSuave();
+      } catch (er) { btn.disabled = false; btn.textContent = "📤 Enviar"; aviso("No se pudo enviar", er.message, true); }
+    });
   }
 
   // ---------------- Nuevo chat (primer mensaje con template) ----------------
@@ -572,6 +653,7 @@
       }
       if (e.target.closest("#wb-enviar")) { enviar(); return; }
       if (e.target.closest("#wb-nuevo")) { abrirNuevoChat(); return; }
+      if (e.target.closest("#wb-tpl,#wb-tpl2")) { abrirEnviarTemplate(chatActivo()); return; }
       if (e.target.closest("#wb-refrescar")) {
         if (st.real) cargarChats().then(() => cargarMensajes(chatActivo())).then(() => pintar()).catch(() => {});
         else pintar();
@@ -874,7 +956,7 @@
     { id: "templates-auto", icono: "📨", titulo: "Templates automáticos", desc: "Plantillas que se envían solas según la condición que elijas: creación del pedido, número de seguimiento asignado…",
       boton: "+ Crear template", sync: true },
     { id: "templates-resp", icono: "🗂️", titulo: "Templates respuestas", desc: "Plantillas aprobadas por Meta para escribir a un cliente cuando han pasado más de 24 h desde su último mensaje.",
-      vacio: "Aún no tienes templates de respuesta.", ayuda: "<b>Regla de las 24 horas de Meta:</b> cuando pasan más de 24 h desde el último mensaje del cliente, WhatsApp solo deja escribirle con <b>templates aprobados</b>. Úsalos para retomar la conversación con tu cliente pasado ese plazo; en cuanto te conteste, vuelves a poder escribirle libremente durante otras 24 h.", boton: "+ Nuevo template de respuesta" },
+      vacio: "Aún no tienes templates de respuesta.", ayuda: "<b>Regla de las 24 horas de Meta:</b> cuando pasan más de 24 h desde el último mensaje del cliente, WhatsApp solo deja escribirle con <b>templates aprobados</b>. Úsalos para retomar la conversación con tu cliente pasado ese plazo: en el <b>Chat</b>, botón <b>📄 Template</b>. En cuanto te conteste, vuelves a poder escribirle libremente durante otras 24 h.", boton: "+ Crear template", sync: true },
     { id: "webhook", icono: "🔗", titulo: "Webhook de Shopify", desc: "Sincroniza el chat con tu tienda Shopify: los pedidos que entran lanzan el flujo de mensajes.",
       vacio: "Aún no has configurado el webhook de Shopify.", boton: "+ Configurar webhook" },
   ];
@@ -1073,13 +1155,13 @@
           </div>
           <div class="wba-panel">
             <div class="wba-cab"><h3>${p.icono} ${p.titulo}</h3><span style="display:flex;gap:10px">${p.sync ? '<button class="wba-nuevo" id="wba-sync" style="background:#fff;color:#1f2937;border:1px solid #d1d5db">↻ Sincronizar con Meta</button>' : ""}<button class="wba-nuevo" id="wba-nuevo">${p.boton}</button></span></div>
-            ${p.id === "respuestas" ? '<div id="wbr-cont"></div>' : p.id === "templates-auto" ? '<div id="wbt-cont"></div>' : `${p.ayuda ? `<div style="margin:16px 20px 0;padding:12px 14px;border-radius:10px;background:#f0f9ff;border:1px solid #bae6fd;color:#0c4a6e;font-size:13px;line-height:1.55">ℹ️ ${p.ayuda}</div>` : ""}<div class="wba-vacio"><div>${p.icono}</div><b style="color:inherit">${p.vacio}</b><span>${p.desc}</span><span style="color:#0ea5e9;font-weight:600;font-size:12.5px">En construcción · solo visible para el administrador</span></div>`}
+            ${p.id === "respuestas" ? '<div id="wbr-cont"></div>' : p.id === "templates-auto" ? '<div id="wbt-cont" data-tipo="automatico"></div>' : p.id === "templates-resp" ? `${p.ayuda ? `<div style="margin:16px 20px 0;padding:12px 14px;border-radius:10px;background:#f0f9ff;border:1px solid #bae6fd;color:#0c4a6e;font-size:13px;line-height:1.55">ℹ️ ${p.ayuda}</div>` : ""}<div id="wbt-cont" data-tipo="respuesta"></div>` : `${p.ayuda ? `<div style="margin:16px 20px 0;padding:12px 14px;border-radius:10px;background:#f0f9ff;border:1px solid #bae6fd;color:#0c4a6e;font-size:13px;line-height:1.55">ℹ️ ${p.ayuda}</div>` : ""}<div class="wba-vacio"><div>${p.icono}</div><b style="color:inherit">${p.vacio}</b><span>${p.desc}</span><span style="color:#0ea5e9;font-weight:600;font-size:12.5px">En construcción · solo visible para el administrador</span></div>`}
           </div>
         </div>`;
       const cont = box.querySelector("#wbr-cont");
       if (cont) pintarRespuestas(cont);
       const tc = box.querySelector("#wbt-cont");
-      plantillas = tc && window.wbTemplatesEn ? window.wbTemplatesEn(tc) : null;
+      plantillas = tc && window.wbTemplatesEn ? window.wbTemplatesEn(tc, tc.dataset.tipo) : null;
     };
     let plantillas = null;
     pintar();
@@ -1225,7 +1307,7 @@
     };
   }
 
-  function editor(base, modo, conexiones, alGuardar, existentes = []) {
+  function editor(base, modo, conexiones, alGuardar, existentes = [], tipoNuevo = "automatico") {
     document.getElementById("wbt-modal")?.remove();
     const editando = modo === "editar", soloVer = modo === "ver";
     const d = base ? JSON.parse(JSON.stringify(base)) : { conexion_id: conexiones[0]?.id, nombre: "", idioma: "es", categoria: "MARKETING", cabecera: { formato: "NONE", texto: "" }, cuerpo: "", pie: "", botones: [] };
@@ -1450,7 +1532,7 @@
         }
         el.disabled = true; el.textContent = "Enviando a Meta…";
         try {
-          const cuerpo = JSON.stringify({ conexion_id: d.conexion_id, nombre: d.nombre, idioma: d.idioma, categoria: d.categoria,
+          const cuerpo = JSON.stringify({ tipo: tipoNuevo, conexion_id: d.conexion_id, nombre: d.nombre, idioma: d.idioma, categoria: d.categoria,
             cabecera: { formato: d.cabecera.formato, texto: d.cabecera.texto, media: d.cabecera.media }, cuerpo: d.cuerpo, pie: d.pie, botones: d.botones });
           if (editando) await api("/templates/" + d.id, { method: "PUT", body: cuerpo });
           else await api("/templates", { method: "POST", body: cuerpo });
@@ -1481,16 +1563,16 @@
 
   // Lista de templates dentro de Automatizaciones > Templates automaticos.
   // Devuelve las acciones de los botones de la cabecera de esa pestaña.
-  window.wbTemplatesEn = function (box) {
+  window.wbTemplatesEn = function (box, tipo = "automatico") {
     estilos();
     let datos = { templates: [], conexiones: [], errores: [] }, q = "", cargando = true, error = "";
-    const visibles = () => datos.templates.filter((t) => !q || (t.name + " " + JSON.stringify(t.components || "")).toLowerCase().includes(q.toLowerCase()));
+    const visibles = () => datos.templates.filter((t) => (t.tipo || "automatico") === tipo).filter((t) => !q || (t.name + " " + JSON.stringify(t.components || "")).toLowerCase().includes(q.toLowerCase()));
 
     const tabla = () => {
       if (cargando) return '<div class="wbt-vacio">Cargando templates desde Meta…</div>';
       if (error) return `<div class="wbt-vacio">⚠️ ${esc(error)}</div>`;
       if (!datos.conexiones.length) return `<div class="wbt-vacio"><div style="font-size:44px">📄</div><b style="color:inherit">Primero conecta tu número de WhatsApp</b><span>Los templates pertenecen a tu cuenta de WhatsApp Business.</span><button class="wbt-b azul" onclick="abrirWhatbot('integraciones')">Ir a Integraciones</button></div>`;
-      if (!datos.templates.length) return '<div class="wbt-vacio"><div style="font-size:44px">📄</div><b style="color:inherit">Aún no tienes templates</b><span>Crea el primero con el botón “+ Crear template”.</span></div>';
+      if (!datos.templates.some((t) => (t.tipo || "automatico") === tipo)) return `<div class="wbt-vacio"><div style="font-size:44px">📄</div><b style="color:inherit">Aún no tienes templates aquí</b><span>Crea el primero con el botón “+ Crear template”${datos.templates.length ? " o pásalo desde la otra pestaña con el botón ⇄" : ""}.</span></div>`;
       const varios = datos.conexiones.length > 1;
       const vis = visibles();
       return `<div style="padding:4px 22px 20px;overflow-x:auto"><table>
@@ -1511,6 +1593,7 @@
               <button class="wbt-acc" data-ver="${i}" title="Ver">👁️</button>
               <button class="wbt-acc" data-editar="${i}" title="Editar">✏️</button>
               <button class="wbt-acc" data-duplicar="${i}" title="Duplicar">⧉</button>
+              <button class="wbt-acc" data-mover="${i}" title="${tipo === "respuesta" ? "Pasar a Templates automáticos" : "Pasar a Templates respuestas"}">⇄</button>
               <button class="wbt-acc" data-borrar="${i}" title="Eliminar" style="color:#dc2626">🗑️</button>
             </td></tr>`;
         }).join("")}</tbody></table>${!vis.length ? '<div class="wbt-vacio">Ningún template coincide con la búsqueda.</div>' : ""}</div>`;
@@ -1529,13 +1612,23 @@
     cargar();
 
     box.addEventListener("click", async (e) => {
-      const b = e.target.closest("[data-ver],[data-editar],[data-duplicar],[data-borrar]");
+      const b = e.target.closest("[data-ver],[data-editar],[data-duplicar],[data-borrar],[data-mover]");
       if (!b) return;
-      const t = visibles()[Number(b.dataset.ver ?? b.dataset.editar ?? b.dataset.duplicar ?? b.dataset.borrar)];
+      const t = visibles()[Number(b.dataset.ver ?? b.dataset.editar ?? b.dataset.duplicar ?? b.dataset.borrar ?? b.dataset.mover)];
       if (!t) return;
+      if (b.dataset.mover) {
+        const otro = tipo === "respuesta" ? "automatico" : "respuesta";
+        try {
+          await api("/templates/tipo", { method: "POST", body: JSON.stringify({ conexion_id: t.conexion_id, nombre: t.name, idioma: t.language, tipo: otro }) });
+          t.tipo = otro;
+          aviso("Movido", otro === "respuesta" ? "Ahora está en Templates respuestas." : "Ahora está en Templates automáticos.");
+          const tb = box.querySelector("#wbt-tabla"); if (tb) tb.innerHTML = tabla();
+        } catch (er) { aviso("No se pudo mover", er.message, true); }
+        return;
+      }
       if (b.dataset.ver) editor(aEditor(t), "ver", datos.conexiones, cargar, datos.templates);
       else if (b.dataset.editar) editor(aEditor(t), "editar", datos.conexiones, cargar, datos.templates);
-      else if (b.dataset.duplicar) editor(aEditor(t), "duplicar", datos.conexiones, cargar, datos.templates);
+      else if (b.dataset.duplicar) editor(aEditor(t), "duplicar", datos.conexiones, cargar, datos.templates, tipo);
       else if (confirm(`¿Eliminar el template "${t.name}"? Se borra también en Meta y no se puede deshacer.`)) {
         try { await api(`/templates/${t.id}?conexion_id=${t.conexion_id}&nombre=${encodeURIComponent(t.name)}`, { method: "DELETE" }); aviso("Eliminado", "Template eliminado en Meta."); cargar(); }
         catch (er) { aviso("No se pudo eliminar", er.message, true); }
@@ -1548,7 +1641,7 @@
     });
     return {
       sincronizar: cargar,
-      nuevo: () => datos.conexiones.length ? editor(null, "nuevo", datos.conexiones, cargar, datos.templates) : aviso("Sin número", "Primero conecta tu número en Integraciones.", true),
+      nuevo: () => datos.conexiones.length ? editor(null, "nuevo", datos.conexiones, cargar, datos.templates, tipo) : aviso("Sin número", "Primero conecta tu número en Integraciones.", true),
     };
   };
 })();
