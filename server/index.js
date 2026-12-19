@@ -132,6 +132,8 @@ app.use("/api/ads",          auth, planCheck, require("./routes/ads.routes"));
 app.get("/api/whatsapp/webhook", (req, res) => require("./whatbot").webhookVerificar(req, res));
 app.post("/api/whatsapp/webhook", (req, res) => require("./whatbot").webhookRecibir(req, res));
 app.get("/api/whatsapp/media/:token", (req, res) => require("./whatbot").mediaPublica(req, res));
+// Webhook de Shopify de cada flujo de WhatBot (lo llama Shopify; el token del enlace identifica el flujo)
+app.post("/api/whatsapp/flujo/:token", (req, res) => require("./whatbot").flujoRecibir(req, res));
 app.use("/api/whatbot",      auth, require("./whatbot").router);
 app.use("/api/gastos-fijos", auth, planCheck, require("./routes/gastos-fijos.routes"));
 app.use("/api/impuestos",    auth, planCheck, require("./routes/impuestos.routes"));
@@ -209,4 +211,5 @@ app.listen(PORT, () => {
   console.log(`OK http://localhost:${PORT}`);
   const { startCrons } = require("./cron");
   startCrons();
+  require("./whatbot").iniciarCola(); // envios con espera de los flujos de WhatBot
 });

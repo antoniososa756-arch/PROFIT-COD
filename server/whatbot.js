@@ -112,6 +112,39 @@ async function ensureTablas() {
     media TEXT,
     UNIQUE (conexion_id, nombre, idioma)
   )`);
+  // Webhook de Shopify: flujos (enlace -> template) y sus envios
+  await db.run(`CREATE TABLE IF NOT EXISTS wa_flujos (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    conexion_id INTEGER NOT NULL,
+    nombre TEXT NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    activo BOOLEAN DEFAULT false,
+    template TEXT,
+    idioma TEXT,
+    config TEXT,
+    muestra TEXT,
+    muestra_at TEXT,
+    created_at TEXT,
+    updated_at TEXT
+  )`);
+  await db.run(`CREATE TABLE IF NOT EXISTS wa_flujo_envios (
+    id SERIAL PRIMARY KEY,
+    flujo_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    clave TEXT NOT NULL,
+    pedido TEXT,
+    telefono TEXT,
+    payload TEXT,
+    enviar_at TEXT,
+    estado TEXT,
+    motivo TEXT,
+    wamid TEXT,
+    enviado_at TEXT,
+    created_at TEXT,
+    UNIQUE (flujo_id, clave)
+  )`);
+  await db.run(`CREATE INDEX IF NOT EXISTS wa_flujo_envios_cola_idx ON wa_flujo_envios (estado, enviar_at)`);
   tablasListas = true;
 }
 
@@ -847,6 +880,72 @@ router.post("/templates/tipo", async (req, res) => {
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
 });
 
+// Template de Meta por nombre e idioma (cache 5 min: los flujos envian muchos seguidos)
+const cacheTemplates = new Map();
+async function templateDe(con, token, nombre, idioma) {
+  const clave = `${con.id}|${nombre}|${idioma}`;
+  const c = cacheTemplates.get(clave);
+  if (c && Date.now() - c.at < 5 * 60000) return c.t;
+  const lista = await graph("GET", `${con.waba_id}/message_templates?name=${encodeURIComponent(String(nombre || ""))}&fields=name,language,status,components,parameter_format&limit=50`, token);
+  const t = (lista.data || []).find((x) => x.name === nombre && x.language === idioma) || null;
+  if (t && t.status === "APPROVED") cacheTemplates.set(clave, { t, at: Date.now() });
+  return t;
+}
+
+// Envia un template aprobado a un contacto y lo deja en el chat.
+// valores: { variable: texto }. botones: { indice: id de respuesta automatica }.
+async function enviarTemplate(con, ct, nombre, idioma, valores, { por, botones, relleno } = {}) {
+  const err = (m, s = 400) => { const e = new Error(m); e.status = s; return e; };
+  const token = descifrar(con.token_cifrado);
+  const t = await templateDe(con, token, nombre, idioma);
+  if (!t) throw err("Ese template ya no existe en Meta", 404);
+  if (t.status !== "APPROVED") throw err("Ese template aún no está aprobado por Meta");
+  valores = valores || {};
+
+  const comps = [];
+  const H = (t.components || []).find((x) => x.type === "HEADER");
+  if (H && ["IMAGE", "VIDEO", "DOCUMENT"].includes(H.format)) {
+    const info = await db.get(`SELECT media FROM wa_plantillas_info WHERE conexion_id = ? AND nombre = ? AND idioma = ?`, [con.id, t.name, t.language]);
+    const link = info?.media ? `${URL_PUBLICA}/api/whatsapp/media/${info.media}` : H.example?.header_handle?.[0];
+    if (!link) throw err("No se encontró el archivo de la cabecera de este template");
+    const k = H.format.toLowerCase();
+    comps.push({ type: "header", parameters: [{ type: k, [k]: { link } }] });
+  }
+  const B = (t.components || []).find((x) => x.type === "BODY");
+  let texto = B ? B.text || "" : "";
+  const vars = [...new Set(nombresVars(texto))];
+  if (vars.length) {
+    const val = (v) => String(valores[v] ?? "").trim() || relleno || "";
+    const falta = vars.filter((v) => !val(v));
+    if (falta.length) throw err("Rellena: " + falta.map((v) => "{{" + v + "}}").join(", "));
+    const posicional = vars.every((v) => /^\d+$/.test(v));
+    const orden = posicional ? vars.map(Number).sort((a, b) => a - b).map(String) : vars;
+    comps.push({ type: "body", parameters: orden.map((v) => posicional
+      ? { type: "text", text: val(v).slice(0, 1000) }
+      : { type: "text", parameter_name: v, text: val(v).slice(0, 1000) }) });
+    texto = texto.replace(RE_VAR, (m, v) => val(v) || m);
+  }
+  // Botones de respuesta rapida -> respuesta automatica concreta (payload wbr_<id>)
+  const BT = (t.components || []).find((x) => x.type === "BUTTONS");
+  (BT?.buttons || []).forEach((b, i) => {
+    const id = botones && Number(botones[i]);
+    if (b.type === "QUICK_REPLY" && id) comps.push({ type: "button", sub_type: "quick_reply", index: String(i), parameters: [{ type: "payload", payload: "wbr_" + id }] });
+  });
+
+  const cuerpo = { messaging_product: "whatsapp", to: ct.wa_id, type: "template", template: { name: t.name, language: { code: t.language } } };
+  if (comps.length) cuerpo.template.components = comps;
+  const r = await graph("POST", `${con.phone_number_id}/messages`, token, cuerpo);
+  const wamid = (r.messages && r.messages[0] && r.messages[0].id) || null;
+  const at = ahora();
+  const visible = texto.trim() || `[Template: ${t.name}]`;
+  await db.run(
+    `INSERT INTO wa_mensajes (user_id, conexion_id, contacto_id, direccion, tipo, texto, wamid, estado, por, created_at)
+     VALUES (?, ?, ?, 'out', 'template', ?, ?, 'enviado', ?, ?)`,
+    [con.user_id, con.id, ct.id, visible, wamid, por || "Admin", at]);
+  await db.run(`UPDATE wa_contactos SET ultimo_at = ?, ultimo_texto = ?, ultimo_de = ? WHERE id = ?`, [at, visible.slice(0, 300), por && por.startsWith("⚡") ? "bot" : "agente", ct.id]);
+  return { wamid, texto: visible };
+}
+
 // Enviar un template aprobado dentro de un chat (sirve aunque hayan pasado las 24 h)
 router.post("/chats/:id/template", async (req, res) => {
   try {
@@ -854,47 +953,8 @@ router.post("/chats/:id/template", async (req, res) => {
     const ct = await db.get(`SELECT * FROM wa_contactos WHERE id = ? AND user_id = ?`, [req.params.id, req.user.id]);
     if (!ct) return res.status(404).json({ error: "Chat no encontrado" });
     const con = await conexionDe(req.user.id, ct.conexion_id);
-    const token = descifrar(con.token_cifrado);
     const { nombre, idioma } = req.body || {};
-    const valores = (req.body && req.body.valores) || {};
-    const lista = await graph("GET", `${con.waba_id}/message_templates?name=${encodeURIComponent(String(nombre || ""))}&fields=name,language,status,components,parameter_format&limit=50`, token);
-    const t = (lista.data || []).find((x) => x.name === nombre && x.language === idioma);
-    if (!t) return res.status(404).json({ error: "Ese template ya no existe en Meta" });
-    if (t.status !== "APPROVED") return res.status(400).json({ error: "Ese template aún no está aprobado por Meta" });
-
-    const comps = [];
-    const H = (t.components || []).find((x) => x.type === "HEADER");
-    if (H && ["IMAGE", "VIDEO", "DOCUMENT"].includes(H.format)) {
-      const info = await db.get(`SELECT media FROM wa_plantillas_info WHERE conexion_id = ? AND nombre = ? AND idioma = ?`, [con.id, t.name, t.language]);
-      const link = info?.media ? `${URL_PUBLICA}/api/whatsapp/media/${info.media}` : H.example?.header_handle?.[0];
-      if (!link) return res.status(400).json({ error: "No se encontró el archivo de la cabecera de este template" });
-      const k = H.format.toLowerCase();
-      comps.push({ type: "header", parameters: [{ type: k, [k]: { link } }] });
-    }
-    const B = (t.components || []).find((x) => x.type === "BODY");
-    let texto = B ? B.text || "" : "";
-    const vars = [...new Set(nombresVars(texto))];
-    if (vars.length) {
-      const falta = vars.filter((v) => !String(valores[v] ?? "").trim());
-      if (falta.length) return res.status(400).json({ error: "Rellena: " + falta.map((v) => "{{" + v + "}}").join(", ") });
-      const posicional = vars.every((v) => /^\d+$/.test(v));
-      const orden = posicional ? vars.map(Number).sort((a, b) => a - b).map(String) : vars;
-      comps.push({ type: "body", parameters: orden.map((v) => posicional
-        ? { type: "text", text: String(valores[v]).slice(0, 1000) }
-        : { type: "text", parameter_name: v, text: String(valores[v]).slice(0, 1000) }) });
-      texto = texto.replace(RE_VAR, (m, v) => String(valores[v] ?? m));
-    }
-    const cuerpo = { messaging_product: "whatsapp", to: ct.wa_id, type: "template", template: { name: t.name, language: { code: t.language } } };
-    if (comps.length) cuerpo.template.components = comps;
-    const r = await graph("POST", `${con.phone_number_id}/messages`, token, cuerpo);
-    const wamid = r.messages && r.messages[0] && r.messages[0].id;
-    const at = ahora();
-    const visible = texto.trim() || `[Template: ${t.name}]`;
-    await db.run(
-      `INSERT INTO wa_mensajes (user_id, conexion_id, contacto_id, direccion, tipo, texto, wamid, estado, por, created_at)
-       VALUES (?, ?, ?, 'out', 'template', ?, ?, 'enviado', ?, ?)`,
-      [req.user.id, con.id, ct.id, visible, wamid || null, req.user.email || "Admin", at]);
-    await db.run(`UPDATE wa_contactos SET ultimo_at = ?, ultimo_texto = ?, ultimo_de = 'agente' WHERE id = ?`, [at, visible.slice(0, 300), ct.id]);
+    await enviarTemplate(con, ct, String(nombre || ""), String(idioma || ""), (req.body && req.body.valores) || {}, { por: req.user.email || "Admin" });
     res.json({ ok: true });
   } catch (e) {
     console.error("[whatbot] enviar template:", e.message);
@@ -940,6 +1000,382 @@ router.delete("/modelos/:id", async (req, res) => {
   } catch (e) { res.status(500).json({ error: "Error" }); }
 });
 
+// ---------------- Webhook de Shopify (flujos) ----------------
+// Cada flujo tiene un enlace secreto (/api/whatsapp/flujo/<token>) que se pega en
+// Shopify > Configuracion > Notificaciones > Webhooks. Cuando Shopify manda el pedido:
+// se guarda como muestra (para asignar los campos), se comprueban las condiciones y
+// se pone en cola para enviar el template pasados X minutos.
+const PREFIJOS = { ES: "34", PT: "351", IT: "39", FR: "33", DE: "49", GB: "44", IE: "353", BE: "32", NL: "31", AT: "43", CH: "41", PL: "48",
+  RO: "40", GR: "30", VE: "58", MX: "52", CO: "57", AR: "54", CL: "56", PE: "51", EC: "593", US: "1", CA: "1", DO: "1", PR: "1", BR: "55",
+  UY: "598", PY: "595", BO: "591", CR: "506", PA: "507", GT: "502", HN: "504", SV: "503", NI: "505", MA: "212" };
+const TELEFONOS_PEDIDO = ["shipping_address>phone", "billing_address>phone", "customer>phone", "phone", "customer>default_address>phone"];
+const OPERADORES = ["igual", "distinto", "contiene", "no_contiene", "empieza", "vacio", "no_vacio", "mayor", "menor"];
+const FORMATEADORES = ["", "productos", "mayusculas", "minusculas", "capitalizar", "primera_palabra", "decimal_coma", "fecha"];
+
+// "billing_address>phone", "line_items>0>name" o "line_items>*>name" (todos, separados por comas)
+function leerRuta(obj, ruta) {
+  const partes = String(ruta || "").split(">").map((s) => s.trim()).filter(Boolean);
+  if (!partes.length) return undefined;
+  let actuales = [obj], varios = false;
+  for (const p of partes) {
+    const sig = [];
+    for (const a of actuales) {
+      if (a == null || typeof a !== "object") continue;
+      if (p === "*") { if (Array.isArray(a)) { varios = true; sig.push(...a); } }
+      else sig.push(a[p]);
+    }
+    actuales = sig;
+  }
+  return varios ? actuales.filter((v) => v != null && v !== "") : actuales[0];
+}
+
+function aTexto(v, formato) {
+  if (v == null) return "";
+  let s;
+  if (formato === "productos" && Array.isArray(v)) s = v.map((x) => (x && typeof x === "object" ? `${x.title || x.name || ""}${x.variant_title ? " (" + x.variant_title + ")" : ""} x${x.quantity || 1}` : String(x))).join(", ");
+  else if (Array.isArray(v)) s = v.map((x) => (x && typeof x === "object" ? x.name || x.title || "" : String(x))).filter(Boolean).join(", ");
+  else if (typeof v === "object") s = "";
+  else s = String(v);
+  s = s.trim();
+  if (formato === "mayusculas") s = s.toUpperCase();
+  else if (formato === "minusculas") s = s.toLowerCase();
+  else if (formato === "capitalizar") s = s.toLowerCase().replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase());
+  else if (formato === "primera_palabra") s = s.split(/\s+/)[0] || "";
+  else if (formato === "decimal_coma") s = s.replace(/^(-?\d+)\.(\d+)$/, "$1,$2");
+  else if (formato === "fecha") { const d = new Date(s); if (!isNaN(d)) s = d.toLocaleDateString("es-ES", { timeZone: "Europe/Madrid" }); }
+  return s;
+}
+
+function telefonoDe(raw, p, prefijo) {
+  const s = String(raw || "").trim();
+  let d = soloDigitos(s);
+  if (d.length < 6) return "";
+  if (s.startsWith("+")) return d;
+  if (d.startsWith("00")) return d.slice(2);
+  const pais = String(p?.shipping_address?.country_code || p?.billing_address?.country_code || "").toUpperCase();
+  const pre = PREFIJOS[pais] || soloDigitos(prefijo) || "34";
+  if (d.startsWith(pre) && d.length >= pre.length + 9) return d; // ya trae el prefijo sin "+"
+  return pre + d.replace(/^0+/, "");
+}
+
+function telefonoFlujo(p, cfg) {
+  const m = cfg.telefono || {};
+  for (const ruta of [m.ruta, ...TELEFONOS_PEDIDO]) {
+    if (!ruta) continue;
+    const t = telefonoDe(aTexto(leerRuta(p, ruta)), p, cfg.prefijo);
+    if (t) return t;
+  }
+  return "";
+}
+
+function cumpleRegla(p, r) {
+  const v = leerRuta(p, r.ruta);
+  let lista = Array.isArray(v) ? v : [v];
+  if (typeof v === "string" && /(^|>)tags$/.test(String(r.ruta))) lista = v.split(",");
+  const a = lista.map((x) => normalizar(x == null ? "" : typeof x === "object" ? JSON.stringify(x) : String(x)));
+  const b = normalizar(r.valor);
+  const num = (x) => Number(String(x).replace(",", "."));
+  switch (r.op) {
+    case "igual": return a.some((x) => x === b);
+    case "distinto": return !a.some((x) => x === b);
+    case "contiene": return a.some((x) => x.includes(b));
+    case "no_contiene": return !a.some((x) => x.includes(b));
+    case "empieza": return a.some((x) => x.startsWith(b));
+    case "vacio": return a.every((x) => !x);
+    case "no_vacio": return a.some((x) => x);
+    case "mayor": return a.some((x) => x !== "" && num(x) > num(b));
+    case "menor": return a.some((x) => x !== "" && num(x) < num(b));
+    default: return true;
+  }
+}
+function cumpleReglas(p, reglas) {
+  const lista = (reglas?.lista || []).filter((r) => r.ruta);
+  if (!lista.length) return true;
+  return reglas.modo === "todas" ? lista.every((r) => cumpleRegla(p, r)) : lista.some((r) => cumpleRegla(p, r));
+}
+
+function valoresFlujo(p, cfg) {
+  const valores = {};
+  for (const [v, m] of Object.entries(cfg.vars || {})) valores[v] = m.ruta ? aTexto(leerRuta(p, m.ruta), m.formato) : String(m.fijo || "").trim();
+  return valores;
+}
+
+function limpiarConfig(c) {
+  c = c && typeof c === "object" ? c : {};
+  const mapa = (m) => ({ ruta: String(m?.ruta || "").slice(0, 300), formato: FORMATEADORES.includes(m?.formato) ? m.formato : "", fijo: String(m?.fijo || "").slice(0, 1000) });
+  const vars = {};
+  for (const [k, m] of Object.entries(c.vars || {}).slice(0, 30)) vars[String(k).slice(0, 60)] = mapa(m);
+  const botones = {};
+  for (const [k, id] of Object.entries(c.botones || {}).slice(0, 10)) if (/^\d+$/.test(k) && Number(id)) botones[k] = Number(id);
+  return {
+    telefono: mapa(c.telefono), nombre_contacto: mapa(c.nombre_contacto), vars, botones,
+    prefijo: soloDigitos(c.prefijo).slice(0, 4) || "34",
+    espera: Math.max(0, Math.min(10080, Math.round(Number(c.espera) || 0))),
+    reglas: { modo: c.reglas?.modo === "todas" ? "todas" : "alguna",
+      lista: (Array.isArray(c.reglas?.lista) ? c.reglas.lista : []).slice(0, 20).map((r) => ({ ruta: String(r.ruta || "").slice(0, 300), op: OPERADORES.includes(r.op) ? r.op : "igual", valor: String(r.valor ?? "").slice(0, 300) })) },
+  };
+}
+
+async function enviarDesdeFlujo(f, p, tel) {
+  const cfg = limpiarConfig(JSON.parse(f.config || "{}"));
+  const con = await db.get(`SELECT * FROM wa_conexiones WHERE id = ? AND user_id = ?`, [f.conexion_id, f.user_id]);
+  if (!con) throw new Error("El número de WhatsApp del flujo ya no está conectado");
+  if (!f.template) throw new Error("El flujo no tiene template");
+  const nc = cfg.nombre_contacto.ruta ? cfg.nombre_contacto : { ruta: "billing_address>name" };
+  const cid = await contactoDe(con, tel, aTexto(leerRuta(p, nc.ruta), nc.formato) || null);
+  return enviarTemplate(con, { id: cid, wa_id: tel }, f.template, f.idioma, valoresFlujo(p, cfg), { por: "⚡ " + f.nombre, botones: cfg.botones, relleno: "-" });
+}
+
+async function procesarEnvio(id) {
+  const fila = await db.get(`UPDATE wa_flujo_envios SET estado = 'enviando' WHERE id = ? AND estado = 'pendiente' RETURNING *`, [id]);
+  if (!fila) return;
+  try {
+    const f = await db.get(`SELECT * FROM wa_flujos WHERE id = ?`, [fila.flujo_id]);
+    if (!f) throw new Error("El flujo se eliminó");
+    if (!f.activo) throw new Error("El flujo se desactivó antes de enviar");
+    const r = await enviarDesdeFlujo(f, JSON.parse(fila.payload || "{}"), fila.telefono);
+    await db.run(`UPDATE wa_flujo_envios SET estado = 'enviado', wamid = ?, payload = NULL, enviado_at = ? WHERE id = ?`, [r.wamid || null, ahora(), id]);
+  } catch (e) {
+    await db.run(`UPDATE wa_flujo_envios SET estado = 'fallido', motivo = ?, payload = NULL WHERE id = ?`, [String(e.message || e).slice(0, 500), id]);
+  }
+}
+
+async function registrarEvento(f, p) {
+  const cfg = limpiarConfig(JSON.parse(f.config || "{}"));
+  const clave = String(p.id ?? p.order_id ?? p.admin_graphql_api_id ?? crypto.randomBytes(8).toString("hex")).slice(0, 100);
+  const pedido = String(p.name || p.order_number || p.id || "").slice(0, 60);
+  // Shopify reintenta y "actualizacion de pedido" llega muchas veces: un solo envio por pedido
+  const prev = await db.get(`SELECT id, estado FROM wa_flujo_envios WHERE flujo_id = ? AND clave = ?`, [f.id, clave]);
+  if (prev && prev.estado !== "omitido") return null;
+  let estado = "pendiente", motivo = null;
+  const tel = telefonoFlujo(p, cfg);
+  if (!f.activo) { estado = "omitido"; motivo = "El flujo está desactivado"; }
+  else if (!f.template) { estado = "omitido"; motivo = "El flujo no tiene template"; }
+  else if (!cumpleReglas(p, cfg.reglas)) { estado = "omitido"; motivo = "No cumple las condiciones"; }
+  else if (!tel) { estado = "fallido"; motivo = "El pedido no trae teléfono"; }
+  const at = ahora();
+  const enviarAt = new Date(Date.now() + cfg.espera * 60000).toISOString();
+  const payload = estado === "pendiente" ? JSON.stringify(p) : null;
+  let id;
+  if (prev) {
+    await db.run(`UPDATE wa_flujo_envios SET estado = ?, motivo = ?, telefono = ?, pedido = ?, payload = ?, enviar_at = ?, created_at = ? WHERE id = ?`, [estado, motivo, tel, pedido, payload, enviarAt, at, prev.id]);
+    id = prev.id;
+  } else {
+    const r = await db.get(
+      `INSERT INTO wa_flujo_envios (flujo_id, user_id, clave, pedido, telefono, payload, enviar_at, estado, motivo, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (flujo_id, clave) DO NOTHING RETURNING id`,
+      [f.id, f.user_id, clave, pedido, tel, payload, enviarAt, estado, motivo, at]);
+    if (!r) return null;
+    id = r.id;
+  }
+  if (estado === "pendiente" && cfg.espera === 0) await procesarEnvio(id);
+  return id;
+}
+
+// Lo llama Shopify (sin Authorization): el token del enlace identifica el flujo
+async function flujoRecibir(req, res) {
+  try {
+    await ensureTablas();
+    const tok = String(req.params.token || "").replace(/[^a-f0-9]/gi, "");
+    const f = tok && await db.get(`SELECT * FROM wa_flujos WHERE token = ?`, [tok]);
+    if (!f) return res.sendStatus(404);
+    res.sendStatus(200); // responder rapido; Shopify reintenta si tardamos
+    const p = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
+    await db.run(`UPDATE wa_flujos SET muestra = ?, muestra_at = ? WHERE id = ?`, [JSON.stringify(p).slice(0, 500000), ahora(), f.id]);
+    await registrarEvento(f, p);
+  } catch (e) {
+    console.error("[whatbot] flujo:", e.message);
+    if (!res.headersSent) res.sendStatus(500);
+  }
+}
+
+// Envios con espera: se revisan cada 30 s
+let colaIniciada = false;
+function iniciarCola() {
+  if (colaIniciada) return;
+  colaIniciada = true;
+  let ocupado = false;
+  const t = setInterval(async () => {
+    if (ocupado) return;
+    ocupado = true;
+    try {
+      await ensureTablas();
+      const filas = await db.all(`SELECT id FROM wa_flujo_envios WHERE estado = 'pendiente' AND enviar_at <= ? ORDER BY enviar_at LIMIT 50`, [ahora()]);
+      for (const f of filas) await procesarEnvio(f.id);
+    } catch (e) { console.error("[whatbot] cola:", e.message); }
+    ocupado = false;
+  }, 30000);
+  if (t.unref) t.unref();
+}
+
+async function flujoDe(userId, id) {
+  const f = await db.get(`SELECT * FROM wa_flujos WHERE id = ? AND user_id = ?`, [id, userId]);
+  if (!f) { const e = new Error("Flujo no encontrado"); e.status = 404; throw e; }
+  return f;
+}
+const urlFlujo = (token) => `${URL_PUBLICA}/api/whatsapp/flujo/${token}`;
+const flujoPublico = (f) => ({ id: f.id, nombre: f.nombre, activo: !!f.activo, conexion_id: f.conexion_id, template: f.template, idioma: f.idioma,
+  url: urlFlujo(f.token), config: limpiarConfig(JSON.parse(f.config || "{}")), muestra_at: f.muestra_at || null });
+
+router.get("/flujos", async (req, res) => {
+  try {
+    await ensureTablas();
+    const flujos = await db.all(`SELECT * FROM wa_flujos WHERE user_id = ? ORDER BY id`, [req.user.id]);
+    const filas = await db.all(
+      `SELECT e.flujo_id, e.estado, m.estado AS mestado, COUNT(*) AS n FROM wa_flujo_envios e
+       LEFT JOIN wa_mensajes m ON m.wamid = e.wamid WHERE e.user_id = ? GROUP BY e.flujo_id, e.estado, m.estado`, [req.user.id]);
+    const stats = {};
+    for (const r of filas) {
+      const s = stats[r.flujo_id] = stats[r.flujo_id] || { recibidos: 0, enviados: 0, entregados: 0, leidos: 0, fallidos: 0, omitidos: 0, pendientes: 0 };
+      const n = Number(r.n);
+      s.recibidos += n;
+      if (r.estado === "enviado") {
+        s.enviados += n;
+        if (r.mestado === "delivered" || r.mestado === "read") s.entregados += n;
+        if (r.mestado === "read") s.leidos += n;
+        if (r.mestado === "failed") s.fallidos += n;
+      } else if (r.estado === "fallido") s.fallidos += n;
+      else if (r.estado === "omitido") s.omitidos += n;
+      else s.pendientes += n;
+    }
+    res.json(flujos.map((f) => ({ ...flujoPublico(f), stats: stats[f.id] || { recibidos: 0, enviados: 0, entregados: 0, leidos: 0, fallidos: 0, omitidos: 0, pendientes: 0 } })));
+  } catch (e) { console.error("[whatbot] flujos:", e.message); res.status(500).json({ error: "Error cargando los flujos" }); }
+});
+
+router.get("/flujos/:id", async (req, res) => {
+  try {
+    await ensureTablas();
+    const f = await flujoDe(req.user.id, req.params.id);
+    res.json({ ...flujoPublico(f), muestra: f.muestra ? JSON.parse(f.muestra) : null });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+router.post("/flujos", async (req, res) => {
+  try {
+    await ensureTablas();
+    const d = req.body || {};
+    const con = await conexionDe(req.user.id, d.conexion_id);
+    const nombre = String(d.nombre || "").trim().slice(0, 120) || "Nuevo flujo";
+    const token = crypto.randomBytes(20).toString("hex");
+    const r = await db.get(
+      `INSERT INTO wa_flujos (user_id, conexion_id, nombre, token, activo, config, created_at, updated_at) VALUES (?, ?, ?, ?, false, ?, ?, ?) RETURNING *`,
+      [req.user.id, con.id, nombre, token, JSON.stringify(limpiarConfig({})), ahora(), ahora()]);
+    res.json({ ...flujoPublico(r), muestra: null });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+router.put("/flujos/:id", async (req, res) => {
+  try {
+    await ensureTablas();
+    const f = await flujoDe(req.user.id, req.params.id);
+    const d = req.body || {};
+    const nombre = String(d.nombre || "").trim().slice(0, 120);
+    if (!nombre) return res.status(400).json({ error: "Ponle un nombre al flujo" });
+    const con = await conexionDe(req.user.id, d.conexion_id || f.conexion_id);
+    const activo = !!d.activo;
+    if (activo && !d.template) return res.status(400).json({ error: "Elige el template que se enviará" });
+    await db.run(`UPDATE wa_flujos SET nombre = ?, conexion_id = ?, template = ?, idioma = ?, activo = ?, config = ?, updated_at = ? WHERE id = ?`,
+      [nombre, con.id, d.template ? String(d.template).slice(0, 512) : null, d.template ? String(d.idioma || "es").slice(0, 15) : null, activo, JSON.stringify(limpiarConfig(d.config)), ahora(), f.id]);
+    res.json({ ok: true });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+router.post("/flujos/:id/activo", async (req, res) => {
+  try {
+    await ensureTablas();
+    const f = await flujoDe(req.user.id, req.params.id);
+    const activo = !!(req.body && req.body.activo);
+    if (activo && !f.template) return res.status(400).json({ error: "Primero elige el template del flujo" });
+    await db.run(`UPDATE wa_flujos SET activo = ? WHERE id = ?`, [activo, f.id]);
+    res.json({ ok: true });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+router.post("/flujos/:id/duplicar", async (req, res) => {
+  try {
+    await ensureTablas();
+    const f = await flujoDe(req.user.id, req.params.id);
+    await db.run(
+      `INSERT INTO wa_flujos (user_id, conexion_id, nombre, token, activo, template, idioma, config, muestra, muestra_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, false, ?, ?, ?, ?, ?, ?, ?)`,
+      [f.user_id, f.conexion_id, (f.nombre + " (copia)").slice(0, 120), crypto.randomBytes(20).toString("hex"), f.template, f.idioma, f.config, f.muestra, f.muestra_at, ahora(), ahora()]);
+    res.json({ ok: true });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+router.delete("/flujos/:id", async (req, res) => {
+  try {
+    await ensureTablas();
+    const f = await flujoDe(req.user.id, req.params.id);
+    await db.run(`DELETE FROM wa_flujo_envios WHERE flujo_id = ?`, [f.id]);
+    await db.run(`DELETE FROM wa_flujos WHERE id = ?`, [f.id]);
+    res.json({ ok: true });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+// El editor pregunta cada pocos segundos si ya llego el pedido de prueba
+router.get("/flujos/:id/captura", async (req, res) => {
+  try {
+    await ensureTablas();
+    const f = await flujoDe(req.user.id, req.params.id);
+    const desde = String(req.query.desde || "");
+    if (!f.muestra_at || (desde && f.muestra_at <= desde)) return res.json({ muestra_at: f.muestra_at || null });
+    res.json({ muestra_at: f.muestra_at, muestra: JSON.parse(f.muestra || "null") });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+// Pegar un JSON a mano (o usar el pedido de ejemplo)
+router.post("/flujos/:id/muestra", async (req, res) => {
+  try {
+    await ensureTablas();
+    const f = await flujoDe(req.user.id, req.params.id);
+    const m = req.body && req.body.muestra;
+    if (!m || typeof m !== "object" || Array.isArray(m)) return res.status(400).json({ error: "El JSON debe ser un objeto { … }" });
+    const at = ahora();
+    await db.run(`UPDATE wa_flujos SET muestra = ?, muestra_at = ? WHERE id = ?`, [JSON.stringify(m).slice(0, 500000), at, f.id]);
+    res.json({ ok: true, muestra_at: at });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+// Lo que saldria con el pedido de muestra y la configuracion que hay en pantalla
+router.post("/flujos/:id/vista", async (req, res) => {
+  try {
+    await ensureTablas();
+    const f = await flujoDe(req.user.id, req.params.id);
+    const p = f.muestra ? JSON.parse(f.muestra) : null;
+    if (!p) return res.json({ hay: false });
+    const cfg = limpiarConfig(req.body && req.body.config);
+    const nc = cfg.nombre_contacto.ruta ? cfg.nombre_contacto : { ruta: "billing_address>name" };
+    res.json({ hay: true, valores: valoresFlujo(p, cfg), telefono: telefonoFlujo(p, cfg), nombre: aTexto(leerRuta(p, nc.ruta), nc.formato),
+      cumple: cumpleReglas(p, cfg.reglas), reglas: cfg.reglas.lista.map((r) => (r.ruta ? cumpleRegla(p, r) : null)) });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+// Enviar ya el template con el pedido de muestra a un telefono (sin mirar condiciones)
+router.post("/flujos/:id/prueba", async (req, res) => {
+  try {
+    await ensureTablas();
+    const f = await flujoDe(req.user.id, req.params.id);
+    if (!f.template) return res.status(400).json({ error: "Guarda el flujo con un template primero" });
+    if (!f.muestra) return res.status(400).json({ error: "Aún no hay un pedido de muestra: captura uno o usa el de ejemplo" });
+    const tel = telefonoDe(req.body && req.body.telefono, null, "34");
+    if (!tel) return res.status(400).json({ error: "Escribe el teléfono con prefijo del país (+34…)" });
+    await enviarDesdeFlujo(f, JSON.parse(f.muestra), tel);
+    res.json({ ok: true });
+  } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+});
+
+router.get("/flujos/:id/registro", async (req, res) => {
+  try {
+    await ensureTablas();
+    const f = await flujoDe(req.user.id, req.params.id);
+    const filas = await db.all(
+      `SELECT e.id, e.pedido, e.telefono, e.estado, e.motivo, e.enviar_at, e.created_at, m.estado AS mestado, m.error AS merror
+       FROM wa_flujo_envios e LEFT JOIN wa_mensajes m ON m.wamid = e.wamid WHERE e.flujo_id = ? ORDER BY e.id DESC LIMIT 200`, [f.id]);
+    res.json(filas);
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
 async function mediaPublica(req, res) {
   try {
     await ensureTablas();
@@ -953,4 +1389,4 @@ async function mediaPublica(req, res) {
   } catch (e) { res.sendStatus(500); }
 }
 
-module.exports = { componentesDesde, mediaPublica, buscarRespuesta, router, webhookVerificar, webhookRecibir, ensureTablas, procesarCambio, VERIFY_TOKEN };
+module.exports = { flujoRecibir, iniciarCola, leerRuta, aTexto, telefonoDe, cumpleReglas, componentesDesde, mediaPublica, buscarRespuesta, router, webhookVerificar, webhookRecibir, ensureTablas, procesarCambio, VERIFY_TOKEN };

@@ -952,13 +952,13 @@
 (function () {
   const PESTANAS = [
     { id: "respuestas", icono: "💬", titulo: "Respuestas automáticas", desc: "Lo que contesta el bot cuando el cliente pulsa uno de los botones de tus templates (por ejemplo, PEDIDO CORRECTO).",
-      vacio: "Aún no tienes respuestas automáticas.", boton: "+ Nueva respuesta automática" },
+      boton: "+ Nueva respuesta automática" },
     { id: "templates-auto", icono: "📨", titulo: "Templates automáticos", desc: "Plantillas que se envían solas según la condición que elijas: creación del pedido, número de seguimiento asignado…",
       boton: "+ Crear template", sync: true },
     { id: "templates-resp", icono: "🗂️", titulo: "Templates respuestas", desc: "Plantillas aprobadas por Meta para escribir a un cliente cuando han pasado más de 24 h desde su último mensaje.",
-      vacio: "Aún no tienes templates de respuesta.", ayuda: "<b>Regla de las 24 horas de Meta:</b> cuando pasan más de 24 h desde el último mensaje del cliente, WhatsApp solo deja escribirle con <b>templates aprobados</b>. Úsalos para retomar la conversación con tu cliente pasado ese plazo: en el <b>Chat</b>, botón <b>📄 Template</b>. En cuanto te conteste, vuelves a poder escribirle libremente durante otras 24 h.", boton: "+ Crear template", sync: true },
-    { id: "webhook", icono: "🔗", titulo: "Webhook de Shopify", desc: "Sincroniza el chat con tu tienda Shopify: los pedidos que entran lanzan el flujo de mensajes.",
-      vacio: "Aún no has configurado el webhook de Shopify.", boton: "+ Configurar webhook" },
+      ayuda: "<b>Regla de las 24 horas de Meta:</b> cuando pasan más de 24 h desde el último mensaje del cliente, WhatsApp solo deja escribirle con <b>templates aprobados</b>. Úsalos para retomar la conversación con tu cliente pasado ese plazo: en el <b>Chat</b>, botón <b>📄 Template</b>. En cuanto te conteste, vuelves a poder escribirle libremente durante otras 24 h.", boton: "+ Crear template", sync: true },
+    { id: "webhook", icono: "🔗", titulo: "Webhook de Shopify", desc: "Pega un enlace en Shopify y cada pedido que entre enviará tu template de WhatsApp, con espera y condiciones.",
+      boton: "+ Crear flujo" },
   ];
 
   function estilos() {
@@ -1155,13 +1155,14 @@
           </div>
           <div class="wba-panel">
             <div class="wba-cab"><h3>${p.icono} ${p.titulo}</h3><span style="display:flex;gap:10px">${p.sync ? '<button class="wba-nuevo" id="wba-sync" style="background:#fff;color:#1f2937;border:1px solid #d1d5db">↻ Sincronizar con Meta</button>' : ""}<button class="wba-nuevo" id="wba-nuevo">${p.boton}</button></span></div>
-            ${p.id === "respuestas" ? '<div id="wbr-cont"></div>' : p.id === "templates-auto" ? '<div id="wbt-cont" data-tipo="automatico"></div>' : p.id === "templates-resp" ? `${p.ayuda ? `<div style="margin:16px 20px 0;padding:12px 14px;border-radius:10px;background:#f0f9ff;border:1px solid #bae6fd;color:#0c4a6e;font-size:13px;line-height:1.55">ℹ️ ${p.ayuda}</div>` : ""}<div id="wbt-cont" data-tipo="respuesta"></div>` : `${p.ayuda ? `<div style="margin:16px 20px 0;padding:12px 14px;border-radius:10px;background:#f0f9ff;border:1px solid #bae6fd;color:#0c4a6e;font-size:13px;line-height:1.55">ℹ️ ${p.ayuda}</div>` : ""}<div class="wba-vacio"><div>${p.icono}</div><b style="color:inherit">${p.vacio}</b><span>${p.desc}</span><span style="color:#0ea5e9;font-weight:600;font-size:12.5px">En construcción · solo visible para el administrador</span></div>`}
+            ${p.id === "respuestas" ? '<div id="wbr-cont"></div>' : p.id === "templates-auto" ? '<div id="wbt-cont" data-tipo="automatico"></div>' : p.id === "templates-resp" ? `${p.ayuda ? `<div style="margin:16px 20px 0;padding:12px 14px;border-radius:10px;background:#f0f9ff;border:1px solid #bae6fd;color:#0c4a6e;font-size:13px;line-height:1.55">ℹ️ ${p.ayuda}</div>` : ""}<div id="wbt-cont" data-tipo="respuesta"></div>` : '<div id="wbf-cont"></div>'}
           </div>
         </div>`;
       const cont = box.querySelector("#wbr-cont");
       if (cont) pintarRespuestas(cont);
       const tc = box.querySelector("#wbt-cont");
-      plantillas = tc && window.wbTemplatesEn ? window.wbTemplatesEn(tc, tc.dataset.tipo) : null;
+      const fc = box.querySelector("#wbf-cont");
+      plantillas = tc && window.wbTemplatesEn ? window.wbTemplatesEn(tc, tc.dataset.tipo) : fc && window.wbFlujosEn ? window.wbFlujosEn(fc) : null;
     };
     let plantillas = null;
     pintar();
@@ -1174,7 +1175,6 @@
       if (e.target.closest("#wba-nuevo")) {
         if (plantillas) return plantillas.nuevo();
         if (cont) return editorRespuesta(null, () => pintarRespuestas(cont));
-        if (typeof showToast === "function") showToast("Próximamente", "Esta función estará disponible pronto", "#0ea5e9");
         return;
       }
       if (!cont) return;
@@ -1563,6 +1563,9 @@
 
   // Lista de templates dentro de Automatizaciones > Templates automaticos.
   // Devuelve las acciones de los botones de la cabecera de esa pestaña.
+  window.wbBurbuja = burbuja;
+  window.wbAEditor = aEditor;
+  window.wbTplEstilos = estilos;
   window.wbTemplatesEn = function (box, tipo = "automatico") {
     estilos();
     let datos = { templates: [], conexiones: [], errores: [] }, q = "", cargando = true, error = "";
@@ -1642,6 +1645,466 @@
     return {
       sincronizar: cargar,
       nuevo: () => datos.conexiones.length ? editor(null, "nuevo", datos.conexiones, cargar, datos.templates, tipo) : aviso("Sin número", "Primero conecta tu número en Integraciones.", true),
+    };
+  };
+})();
+
+// =====================================================================
+// WHATBOT — Webhook de Shopify (flujos: pedido de Shopify -> template)
+// =====================================================================
+(function () {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const BASE = (typeof API_BASE !== "undefined" ? API_BASE : "") + "/api/whatbot";
+  async function api(ruta, opts = {}) {
+    const r = await fetch(BASE + ruta, { ...opts, headers: { "Content-Type": "application/json", Authorization: "Bearer " + (typeof getActiveToken === "function" ? getActiveToken() : localStorage.getItem("token")) } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Error " + r.status);
+    return j;
+  }
+  const aviso = (t, m, err) => (typeof showToast === "function" ? showToast(t, m, err ? "#dc2626" : "#22c55e") : alert(m));
+  const copiar = (txt) => (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => aviso("Copiado", "Enlace copiado al portapapeles.")).catch(() => prompt("Copia el enlace:", txt));
+
+  const FORMATOS = [["", "Sin formato"], ["productos", "Productos (nombre x cantidad)"], ["capitalizar", "Capitalizar (Juan Pérez)"], ["mayusculas", "MAYÚSCULAS"],
+    ["minusculas", "minúsculas"], ["primera_palabra", "Solo la primera palabra"], ["decimal_coma", "Decimal con coma (23,97)"], ["fecha", "Fecha (dd/mm/aaaa)"]];
+  const OPS = [["igual", "Igual (=)"], ["distinto", "Distinto (≠)"], ["contiene", "Contiene"], ["no_contiene", "No contiene"], ["empieza", "Empieza por"],
+    ["vacio", "Está vacío"], ["no_vacio", "No está vacío"], ["mayor", "Mayor que"], ["menor", "Menor que"]];
+  const SUGERIDOS = [["billing_address>phone", "Teléfono (facturación)"], ["shipping_address>phone", "Teléfono (envío)"], ["billing_address>first_name", "Nombre"],
+    ["billing_address>name", "Nombre completo"], ["name", "Nº de pedido (#1001)"], ["total_price", "Total"], ["line_items", "Productos (lista)"],
+    ["shipping_address>address1", "Dirección"], ["shipping_address>address2", "Dirección 2 (piso, puerta)"], ["shipping_address>city", "Ciudad"],
+    ["shipping_address>zip", "Código postal"], ["shipping_address>province", "Provincia"], ["payment_gateway_names>0", "Método de pago"], ["tags", "Etiquetas del pedido"],
+    ["fulfillments>0>tracking_number", "Nº de seguimiento"], ["fulfillments>0>tracking_url", "Enlace de seguimiento"], ["note", "Nota del pedido"], ["email", "Email"]];
+  const ETIQUETA = Object.fromEntries(SUGERIDOS);
+  // Campo de Shopify que encaja con el nombre de cada variable del template
+  const PISTAS = [[/product|articulo/, "line_items", "productos"], [/direccion2|address2|piso/, "shipping_address>address2"], [/direcc|address|calle/, "shipping_address>address1"],
+    [/telef|phone|movil/, "shipping_address>phone"], [/seguim|tracking/, "fulfillments>0>tracking_number"], [/ciudad|city|localidad/, "shipping_address>city"],
+    [/^cp|zip|postal/, "shipping_address>zip"], [/provincia|province/, "shipping_address>province"], [/total|precio|price|importe/, "total_price", "decimal_coma"],
+    [/pedido|order/, "name"], [/nombre|name|cliente/, "billing_address>first_name", "capitalizar"]];
+  const sugerir = (v) => {
+    const n = String(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const p = PISTAS.find((x) => x[0].test(n));
+    return { ruta: p ? p[1] : "", formato: p && p[2] ? p[2] : "", fijo: "" };
+  };
+  const EJEMPLO_PEDIDO = { id: 5001234567890, name: "#1001", email: "cliente@ejemplo.com", created_at: "2026-12-19T10:30:00+01:00", currency: "EUR", total_price: "49.90",
+    subtotal_price: "44.90", total_shipping_price_set: { shop_money: { amount: "5.00" } }, payment_gateway_names: ["Cash on Delivery (COD)"], financial_status: "pending",
+    tags: "COD", note: "", phone: null,
+    customer: { first_name: "María", last_name: "García", phone: "+34600000000", email: "cliente@ejemplo.com" },
+    billing_address: { first_name: "María", last_name: "García", name: "María García", address1: "Calle Mayor 1", address2: "2º B", city: "Madrid", zip: "28001", province: "Madrid", country: "Spain", country_code: "ES", phone: "+34600000000" },
+    shipping_address: { first_name: "María", last_name: "García", name: "María García", address1: "Calle Mayor 1", address2: "2º B", city: "Madrid", zip: "28001", province: "Madrid", country: "Spain", country_code: "ES", phone: "+34600000000" },
+    line_items: [{ title: "Camiseta azul", variant_title: "M", quantity: 1, price: "24.95", sku: "CAM-AZ-M" }, { title: "Gorra", variant_title: "", quantity: 1, price: "19.95", sku: "GOR-1" }],
+    fulfillments: [] };
+
+  // Todos los campos del pedido: [ruta, valor]. En listas de objetos añade "lista>*>campo" (todos juntos)
+  function aplanar(o, pre = "", out = []) {
+    if (out.length > 900) return out;
+    if (Array.isArray(o)) {
+      if (o.length && o[0] && typeof o[0] === "object" && !Array.isArray(o[0])) {
+        out.push([pre, `(${o.length} elemento${o.length === 1 ? "" : "s"})`]);
+        for (const k of Object.keys(o[0])) if (o[0][k] == null || typeof o[0][k] !== "object") out.push([`${pre}>*>${k}`, o.map((x) => x && x[k]).filter((x) => x != null && x !== "").join(", ")]);
+      }
+      o.slice(0, 3).forEach((x, i) => aplanar(x, pre ? `${pre}>${i}` : String(i), out));
+    } else if (o && typeof o === "object") {
+      for (const k of Object.keys(o)) aplanar(o[k], pre ? `${pre}>${k}` : k, out);
+    } else if (pre) out.push([pre, o == null ? "" : String(o)]);
+    return out;
+  }
+  const corto = (v) => { const s = String(v ?? ""); return s.length > 38 ? s.slice(0, 36) + "…" : s; };
+
+  function estilos() {
+    if (window.wbTplEstilos) window.wbTplEstilos();
+    if (document.getElementById("wbf-css")) return;
+    const s = document.createElement("style");
+    s.id = "wbf-css";
+    s.textContent = `
+      .wbf table{width:100%;border-collapse:collapse;font-size:13.5px}
+      .wbf th{padding:10px 10px;border-bottom:1px solid var(--border);text-align:left;color:#6b7280;font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;white-space:nowrap}
+      .wbf td{padding:14px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+      .wbf tr:hover td{background:#f8fcff}
+      .wbf-st{min-width:104px}.wbf-st b{font-size:13px}.wbf-st small{display:block;color:#6b7280;font-size:11.5px}
+      .wbf-bar{height:5px;border-radius:9px;background:#e5e7eb;margin-top:4px;overflow:hidden}.wbf-bar i{display:block;height:100%;border-radius:9px}
+      .wbf-sw{position:relative;display:inline-block;width:42px;height:24px;flex-shrink:0}.wbf-sw input{opacity:0;width:0;height:0}
+      .wbf-sw span{position:absolute;inset:0;border-radius:24px;background:#d1d5db;cursor:pointer;transition:.2s}
+      .wbf-sw span::before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+      .wbf-sw input:checked+span{background:#22c55e}.wbf-sw input:checked+span::before{transform:translateX(18px)}
+      .wbf-url{display:flex;gap:8px}.wbf-url input{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;background:#f8fafc}
+      .wbf-tabs{display:inline-flex;gap:4px;padding:4px;border:1px solid #e5e7eb;border-radius:11px;background:#f8fafc;flex-wrap:wrap}
+      .wbf-tabs button{border:none;background:none;height:32px;padding:0 12px;border-radius:8px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;color:#4b5563}
+      .wbf-tabs button.on{background:#fff;color:#0369a1;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+      .wbf-fila{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:8px;padding:10px 0;border-bottom:1px dashed #e5e7eb}
+      .wbf-fila:last-child{border-bottom:none}
+      .wbf-et{grid-column:1/-1;font-size:11.5px;font-weight:800;letter-spacing:.3px;text-transform:uppercase;color:#16a34a}
+      .wbf-et.tel{color:#ea580c}.wbf-et.bot{color:#2563eb}.wbf-et.con{color:#6b7280}
+      .wbf-res{grid-column:1/-1;font-size:12px;color:#6b7280}.wbf-res b{color:#111827}.wbf-res .mal{color:#b45309}
+      .wbf-regla{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr) minmax(0,1fr) 22px 30px;gap:8px;align-items:center}
+      .wbf-x{width:30px;height:30px;border:none;border-radius:8px;background:#fee2e2;color:#dc2626;cursor:pointer;font-weight:800}
+      .wbf-ok{font-weight:800;text-align:center}.wbf-help{font-size:12.5px;color:#4b5563;line-height:1.6;background:#f8fafc;border-radius:10px;padding:10px 14px}
+      .wbf-help ol{margin:6px 0 0;padding-left:20px}
+      .wbf-radio{display:flex;flex-direction:column;gap:6px}.wbf-radio label{flex-direction:row!important;align-items:center;gap:8px!important;font-weight:600}
+      .wbf-pie{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 22px;border-top:1px solid #e5e7eb;flex-wrap:wrap}
+      .wbf-dato{font-size:12.5px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #e5e7eb;line-height:1.6}
+    `;
+    document.head.appendChild(s);
+  }
+
+  const ESTADO_ENVIO = { enviado: ["Enviado", "#0284c7", "#e0f2fe"], delivered: ["Entregado", "#16a34a", "#dcfce7"], read: ["Leído", "#ca8a04", "#fef9c3"],
+    failed: ["Fallido", "#dc2626", "#fee2e2"], fallido: ["Fallido", "#dc2626", "#fee2e2"], omitido: ["No cumple condición", "#6b7280", "#f3f4f6"],
+    pendiente: ["En espera", "#7c3aed", "#ede9fe"], enviando: ["Enviando", "#7c3aed", "#ede9fe"] };
+
+  function registro(f) {
+    document.getElementById("wbt-modal")?.remove();
+    const ov = document.createElement("div");
+    ov.id = "wbt-modal"; ov.className = "wbt-m";
+    ov.innerHTML = `<div class="wbt-mc" style="max-width:900px"><div class="wbt-mh"><b style="font-size:16px">📊 Registro · ${esc(f.nombre)}</b><button data-cerrar style="border:none;background:none;font-size:24px;cursor:pointer;color:#6b7280;line-height:1">×</button></div>
+      <div id="wbf-reg" style="padding:10px 22px 22px;overflow:auto"><div class="wbt-vacio">Cargando…</div></div></div>`;
+    document.body.appendChild(ov);
+    ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest("[data-cerrar]")) ov.remove(); });
+    api("/flujos/" + f.id + "/registro").then((filas) => {
+      const box = ov.querySelector("#wbf-reg");
+      if (!filas.length) { box.innerHTML = '<div class="wbt-vacio">Aún no ha llegado ningún pedido a este flujo.</div>'; return; }
+      box.innerHTML = `<div class="wbf"><table><thead><tr><th>Fecha</th><th>Pedido</th><th>Teléfono</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>${filas.map((x) => {
+        const k = x.estado === "enviado" && ["delivered", "read", "failed"].includes(x.mestado) ? x.mestado : x.estado;
+        const e = ESTADO_ENVIO[k] || [k, "#6b7280", "#f3f4f6"];
+        const det = x.estado === "pendiente" ? "Se enviará el " + new Date(x.enviar_at).toLocaleString("es-ES") : x.motivo || x.merror || "";
+        return `<tr><td style="white-space:nowrap">${esc(new Date(x.created_at).toLocaleString("es-ES"))}</td><td><b>${esc(x.pedido || "—")}</b></td>
+          <td style="white-space:nowrap">${x.telefono ? "+" + esc(x.telefono) : "—"}</td><td><span class="wbt-pill" style="color:${e[1]};background:${e[2]}">${esc(e[0])}</span></td>
+          <td style="font-size:12.5px;color:#6b7280">${esc(det)}</td></tr>`;
+      }).join("")}</tbody></table></div>`;
+    }).catch((er) => { ov.querySelector("#wbf-reg").innerHTML = `<div class="wbt-vacio">⚠️ ${esc(er.message)}</div>`; });
+  }
+
+  // ---------- Editor de un flujo ----------
+  async function editor(id, nuevo, alCerrar) {
+    document.getElementById("wbt-modal")?.remove();
+    const ov = document.createElement("div");
+    ov.id = "wbt-modal"; ov.className = "wbt-m";
+    ov.innerHTML = '<div class="wbt-mc"><div class="wbt-vacio">Cargando…</div></div>';
+    document.body.appendChild(ov);
+    let f, datos, respuestas = [];
+    try {
+      [f, datos, respuestas] = await Promise.all([api("/flujos/" + id), api("/templates"), api("/respuestas").catch(() => [])]);
+    } catch (er) { ov.remove(); return aviso("Error", er.message, true); }
+    const cfg = f.config;
+    for (const m of [cfg.telefono, cfg.nombre_contacto, ...Object.values(cfg.vars)]) m._fijo = !m.ruta && !!m.fijo;
+    if (!cfg.telefono.ruta) cfg.telefono.ruta = "billing_address>phone";
+    if (!cfg.nombre_contacto.ruta && !cfg.nombre_contacto._fijo) cfg.nombre_contacto.ruta = "billing_address>name";
+    let muestra = f.muestra, vista = null, origen = "real", esperando = null, guardado = !nuevo;
+
+    const aprobados = () => datos.templates.filter((t) => t.conexion_id === f.conexion_id && t.status === "APPROVED");
+    const tpl = () => aprobados().find((t) => t.name === f.template && t.language === f.idioma);
+    const varsDe = (t) => { const B = (t?.components || []).find((x) => x.type === "BODY"); return [...new Set([...String(B?.text || "").matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)].map((m) => m[1]))]; };
+    const botonesDe = (t) => ((t?.components || []).find((x) => x.type === "BUTTONS")?.buttons || []).map((b, i) => ({ ...b, i })).filter((b) => b.type === "QUICK_REPLY");
+    const completarVars = () => { for (const v of varsDe(tpl())) if (!cfg.vars[v]) cfg.vars[v] = sugerir(v); };
+    completarVars();
+
+    const campos = () => (muestra ? aplanar(muestra) : SUGERIDOS.map(([r]) => [r, null]));
+    const opciones = (m, conFijo = true) => {
+      const lista = campos(), rutas = new Set(lista.map((x) => x[0]));
+      const txt = ([r, v]) => (ETIQUETA[r] ? ETIQUETA[r] + " · " : "") + r + (v != null && v !== "" ? " : " + corto(v) : "");
+      const op = (x) => `<option value="${esc(x[0])}" ${!m._fijo && m.ruta === x[0] ? "selected" : ""}>${esc(txt(x))}</option>`;
+      const rec = muestra ? lista.filter((x) => ETIQUETA[x[0]]) : [];
+      return `<option value="">— Elige un campo del pedido —</option>
+        ${conFijo ? `<option value="__fijo" ${m._fijo ? "selected" : ""}>✍️ Texto fijo (escribirlo yo)</option>` : ""}
+        ${m.ruta && !m._fijo && !rutas.has(m.ruta) ? `<option value="${esc(m.ruta)}" selected>${esc(m.ruta)}</option>` : ""}
+        ${rec.length ? `<optgroup label="Recomendados">${rec.map(op).join("")}</optgroup><optgroup label="Todos los campos del pedido">${lista.filter((x) => !ETIQUETA[x[0]]).map(op).join("")}</optgroup>` : lista.map(op).join("")}`;
+    };
+    const mapaDe = (clave) => (clave === "telefono" ? cfg.telefono : clave === "nombre_contacto" ? cfg.nombre_contacto : cfg.vars[clave.slice(4)]);
+    const fila = (clave, etiqueta, clase, conFijo = true, conFormato = true) => {
+      const m = mapaDe(clave);
+      return `<div class="wbf-fila" data-mapa="${esc(clave)}">
+        <div class="wbf-et ${clase}">${etiqueta}</div>
+        <select class="wbt-in" data-campo>${opciones(m, conFijo)}</select>
+        ${m._fijo ? `<input class="wbt-in" data-fijo value="${esc(m.fijo)}" placeholder="Escribe el texto">` : conFormato ? `<select class="wbt-in" data-formato>${FORMATOS.map(([k, t]) => `<option value="${k}" ${m.formato === k ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : "<span></span>"}
+        <div class="wbf-res" data-res="${esc(clave)}"></div></div>`;
+    };
+
+    const pintar = () => {
+      const t = tpl(), vars = varsDe(t), bots = botonesDe(t);
+      const varios = datos.conexiones.length > 1;
+      const reglas = cfg.reglas.lista;
+      ov.innerHTML = `<div class="wbt-mc" style="max-width:1180px">
+        <div class="wbt-mh"><b style="font-size:16px">🔗 ${nuevo && !guardado ? "Nuevo flujo" : "Editar flujo"} · Webhook de Shopify</b><button data-cerrar style="border:none;background:none;font-size:24px;cursor:pointer;color:#6b7280;line-height:1">×</button></div>
+        <div class="wbt-mb" style="grid-template-columns:minmax(0,1fr) 360px">
+          <div style="display:flex;flex-direction:column;gap:14px">
+            <div class="wbt-sec"><b>⚙️ Detalles del flujo</b><small>Ponle un nombre y elige el template de WhatsApp que se enviará.</small>
+              <div style="display:grid;grid-template-columns:${varios ? "1fr 1fr 1fr" : "1fr 1fr"};gap:10px">
+                <label>Nombre del flujo *<input class="wbt-in" id="wbf-nombre" value="${esc(f.nombre)}" maxlength="120" placeholder="Ej.: CONFIRMACIONES TIENDA"></label>
+                ${varios ? `<label>Número de WhatsApp<select class="wbt-in" id="wbf-con">${datos.conexiones.map((c) => `<option value="${c.id}" ${c.id === f.conexion_id ? "selected" : ""}>${esc(c.numero || c.nombre || "Número " + c.id)}</option>`).join("")}</select></label>` : ""}
+                <label>Template *<select class="wbt-in" id="wbf-tpl"><option value="">— Elige un template aprobado —</option>${aprobados().map((x) => `<option value="${esc(x.name + "|" + x.language)}" ${t && t.id === x.id ? "selected" : ""}>${esc(x.name)} (${esc(x.language)})</option>`).join("")}</select></label>
+              </div>
+              ${!aprobados().length ? '<div class="wbf-help">No tienes templates <b>aprobados</b> en este número. Créalo en <b>Templates automáticos</b> y espera a que Meta lo apruebe.</div>' : ""}
+              ${f.template && !t ? `<div class="wbf-help" style="background:#fef3c7;color:#92400e">⚠️ El template <b>${esc(f.template)}</b> ya no está aprobado o no existe en Meta. Elige otro.</div>` : ""}
+            </div>
+
+            <div class="wbt-sec"><b>⚡ Enlace del webhook</b><small>Pega este enlace en Shopify para que te mande los pedidos.</small>
+              <div class="wbf-url"><input class="wbt-in" readonly value="${esc(f.url)}" onclick="this.select()"><button class="wbt-b azul" data-copiar>Copiar</button></div>
+              <details class="wbf-help"><summary style="cursor:pointer;font-weight:700">¿Cómo lo pongo en Shopify?</summary><ol>
+                <li>En Shopify entra en <b>Configuración → Notificaciones → Webhooks</b>.</li>
+                <li>Pulsa <b>Crear webhook</b>.</li>
+                <li>Evento: <b>Creación de pedido</b> (o el que quieras, por ejemplo <b>Preparación de pedido</b> para el número de seguimiento).</li>
+                <li>Formato: <b>JSON</b>. URL: pega el enlace de arriba. Versión: la más reciente.</li>
+                <li>Guarda. Para probar, haz un pedido de prueba y pulsa abajo <b>Esperar un pedido</b>.</li></ol></details>
+              <div class="wbf-tabs">${[["real", "⚡ Pedido real"], ["json", "{ } Pegar JSON"], ["ejemplo", "🧪 Pedido de ejemplo"]].map(([k, l]) => `<button data-origen="${k}" class="${origen === k ? "on" : ""}">${l}</button>`).join("")}</div>
+              ${origen === "real" ? `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="wbt-b" data-esperar>${esperando ? "⏹ Dejar de esperar" : "▶ Esperar un pedido"}</button>
+                <span style="font-size:12.5px;color:#6b7280">${esperando ? "⏳ Esperando… haz un pedido en tu tienda (o un pedido de prueba)." : "Haz un pedido en tu tienda y sus datos aparecerán aquí para asignarlos."}</span></div>`
+              : origen === "json" ? `<textarea class="wbt-in" id="wbf-json" style="min-height:120px;font-family:ui-monospace,Consolas,monospace;font-size:12px" placeholder='{ "name": "#1001", "billing_address": { "phone": "+34600000000" } }'></textarea><div><button class="wbt-b" data-usarjson>Usar este JSON</button></div>`
+              : `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="wbt-b" data-ejemplo>Usar el pedido de ejemplo</button><span style="font-size:12.5px;color:#6b7280">Un pedido típico de Shopify para ir asignando los campos. Luego captura uno real para comprobarlo.</span></div>`}
+              <div class="wbf-dato">${muestra ? `✅ Pedido de muestra: <b>${esc(muestra.name || muestra.id || "—")}</b>${f.muestra_at ? " · recibido el " + esc(new Date(f.muestra_at).toLocaleString("es-ES")) : ""}` : "Aún no hay ningún pedido de muestra. Mientras tanto puedes elegir los campos más usados de Shopify."}</div>
+            </div>
+
+            <div class="wbt-sec"><b>🧩 Asignar los datos del pedido</b><small>Elige de qué campo del pedido sale cada dato del template.</small>
+              <div>
+                ${fila("telefono", "📞 Teléfono *", "tel", false, false)}
+                ${vars.map((v) => fila("var:" + v, "# Variable: " + esc(v) + " *", "")).join("")}
+                ${!t ? '<div class="wbf-res" style="padding:8px 0">Elige un template para ver sus variables.</div>' : !vars.length ? '<div class="wbf-res" style="padding:8px 0">Este template no tiene variables.</div>' : ""}
+                ${bots.map((b) => `<div class="wbf-fila"><div class="wbf-et bot">👆 Botón: ${esc(b.text)}</div>
+                  <select class="wbt-in" data-boton="${b.i}" style="grid-column:1/-1"><option value="">Responder con la respuesta automática que se llame “${esc(b.text)}” (o con esa palabra clave)</option>
+                  ${respuestas.map((r) => `<option value="${r.id}" ${Number(cfg.botones[b.i]) === r.id ? "selected" : ""}>Respuesta automática: ${esc(r.titulo)}</option>`).join("")}</select></div>`).join("")}
+                ${fila("nombre_contacto", "👤 Nombre del contacto en el chat", "con")}
+              </div>
+              <label style="flex-direction:row;align-items:center;gap:8px;font-weight:500;font-size:12.5px;color:#6b7280">Si el teléfono no trae prefijo, se usa el del país del pedido; si no hay país: +<input class="wbt-in" id="wbf-prefijo" value="${esc(cfg.prefijo)}" style="width:70px;height:32px" maxlength="4"></label>
+            </div>
+
+            <div class="wbt-sec"><b>⏱️ Enviar el mensaje con espera</b>
+              <div style="display:flex;align-items:center;gap:10px"><span>Esperar</span><input class="wbt-in" id="wbf-espera" type="number" min="0" max="10080" value="${cfg.espera}" style="width:110px"><span>minutos después de que llegue el pedido</span></div>
+              <small>0 = se envía al momento.</small>
+            </div>
+
+            <div class="wbt-sec"><div style="display:flex;justify-content:space-between;align-items:center"><b>🔎 Enviar solo si se cumplen estas condiciones</b><button class="wbt-b" data-regla style="height:32px">+ Añadir regla</button></div>
+              ${reglas.length ? `<div class="wbf-radio"><label><input type="radio" name="wbf-modo" value="alguna" ${cfg.reglas.modo !== "todas" ? "checked" : ""}> Enviar si se cumple <b>alguna</b> regla</label>
+                <label><input type="radio" name="wbf-modo" value="todas" ${cfg.reglas.modo === "todas" ? "checked" : ""}> Enviar solo si se cumplen <b>todas</b></label></div>
+                ${reglas.map((r, i) => `<div class="wbf-regla" data-regla-i="${i}"><select class="wbt-in" data-rcampo>${opciones(r, false)}</select>
+                  <select class="wbt-in" data-rop>${OPS.map(([k, l]) => `<option value="${k}" ${r.op === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+                  <input class="wbt-in" data-rvalor value="${esc(r.valor)}" placeholder="Valor (ej.: Cash on Delivery (COD))" ${["vacio", "no_vacio"].includes(r.op) ? 'style="visibility:hidden"' : ""}>
+                  <span class="wbf-ok" data-rok="${i}"></span><button class="wbf-x" data-rquitar="${i}" title="Quitar">✕</button></div>`).join("")}`
+                : '<small>Sin reglas: se envía con todos los pedidos. Ejemplo: <b>payment_gateway_names>0</b> igual a <b>Cash on Delivery (COD)</b> para escribir solo a los pedidos contra reembolso, o <b>tags</b> contiene <b>COD</b>.</small>'}
+              <div id="wbf-cumple"></div>
+            </div>
+          </div>
+          <div class="wbt-prev" style="display:flex;flex-direction:column;gap:12px">
+            <b style="font-size:14px">Vista previa ${muestra ? "con el pedido de muestra" : ""}</b>
+            <div id="wbf-prev"></div>
+            <div class="wbt-sec"><b>📲 Enviar una prueba</b><small>Manda ya el template con el pedido de muestra (sin mirar las condiciones). Guarda antes los cambios.</small>
+              <input class="wbt-in" id="wbf-tel" placeholder="+34 600 000 000"><button class="wbt-b" data-prueba>Enviar prueba</button></div>
+          </div>
+        </div>
+        <div class="wbf-pie"><label style="display:flex;align-items:center;gap:10px;font-weight:700"><span class="wbf-sw"><input type="checkbox" id="wbf-activo" ${f.activo ? "checked" : ""}><span></span></span> Flujo activo</label>
+          <span style="display:flex;gap:10px"><button class="wbt-b" data-cerrar>Cancelar</button><button class="wbt-b azul" data-guardar>💾 Guardar flujo</button></span></div>
+      </div>`;
+      pintarVista();
+    };
+
+    // Resultado con el pedido de muestra (lo calcula el servidor, igual que al enviar)
+    const pintarVista = () => {
+      const t = tpl();
+      const prev = ov.querySelector("#wbf-prev");
+      if (prev) {
+        if (!t) prev.innerHTML = '<div class="wbt-wa" style="display:flex;align-items:center;justify-content:center;color:#6b7280;font-size:13px">Elige un template</div>';
+        else {
+          const d = window.wbAEditor ? window.wbAEditor(t) : { cuerpo: "" };
+          const val = (vista && vista.valores) || {};
+          d.cuerpo = String(d.cuerpo || "").replace(/\{\{\s*([^{}]*?)\s*\}\}/g, (m, v) => (val[v] ? val[v] : m));
+          prev.innerHTML = window.wbBurbuja ? window.wbBurbuja(d) : esc(d.cuerpo);
+        }
+      }
+      ov.querySelectorAll("[data-res]").forEach((el) => {
+        const k = el.dataset.res;
+        if (!vista || !vista.hay) { el.innerHTML = ""; return; }
+        const v = k === "telefono" ? (vista.telefono ? "+" + vista.telefono : "") : k === "nombre_contacto" ? vista.nombre : (vista.valores || {})[k.slice(4)];
+        el.innerHTML = v ? `Resultado: <b>${esc(v)}</b>` : k === "telefono" ? '<span class="mal">⚠️ Este pedido no trae teléfono en ese campo</span>'
+          : k === "nombre_contacto" ? "" : '<span class="mal">⚠️ Vacío en este pedido: se enviará “-”</span>';
+      });
+      (cfg.reglas.lista || []).forEach((r, i) => {
+        const el = ov.querySelector(`[data-rok="${i}"]`);
+        const ok = vista && vista.hay && vista.reglas ? vista.reglas[i] : null;
+        if (el) el.innerHTML = ok == null ? "" : ok ? '<span style="color:#16a34a" title="Se cumple con el pedido de muestra">✓</span>' : '<span style="color:#dc2626" title="No se cumple con el pedido de muestra">✗</span>';
+      });
+      const c = ov.querySelector("#wbf-cumple");
+      if (c) c.innerHTML = vista && vista.hay && cfg.reglas.lista.some((r) => r.ruta)
+        ? `<div class="wbf-dato" style="${vista.cumple ? "background:#dcfce7;border-color:#bbf7d0;color:#166534" : "background:#fee2e2;border-color:#fecaca;color:#991b1b"}">${vista.cumple ? "✓ Con el pedido de muestra <b>se enviaría</b>." : "✗ Con el pedido de muestra <b>no se enviaría</b> (no cumple las condiciones)."}</div>` : "";
+    };
+    const configParaEnviar = () => {
+      const limpio = (m) => ({ ruta: m._fijo ? "" : m.ruta || "", formato: m.formato || "", fijo: m._fijo ? m.fijo || "" : "" });
+      const vars = {};
+      for (const v of varsDe(tpl())) vars[v] = limpio(cfg.vars[v] || sugerir(v));
+      const bots = {};
+      for (const b of botonesDe(tpl())) if (cfg.botones[b.i]) bots[b.i] = cfg.botones[b.i];
+      return { telefono: limpio(cfg.telefono), nombre_contacto: limpio(cfg.nombre_contacto), vars, botones: bots, prefijo: cfg.prefijo, espera: cfg.espera, reglas: cfg.reglas };
+    };
+    let tv = null;
+    const recalcular = (ya) => {
+      clearTimeout(tv);
+      tv = setTimeout(async () => {
+        if (!muestra) { vista = null; return pintarVista(); }
+        try { vista = await api("/flujos/" + f.id + "/vista", { method: "POST", body: JSON.stringify({ config: configParaEnviar() }) }); } catch (e) { vista = null; }
+        pintarVista();
+      }, ya ? 0 : 400);
+    };
+    const nuevaMuestra = (m, at) => { muestra = m; f.muestra_at = at || f.muestra_at; pintar(); recalcular(true); };
+    const pararEspera = () => { if (esperando) clearInterval(esperando); esperando = null; };
+    const cerrar = async () => {
+      pararEspera();
+      ov.remove();
+      if (nuevo && !guardado) await api("/flujos/" + f.id, { method: "DELETE" }).catch(() => {});
+      alCerrar();
+    };
+
+    pintar();
+    recalcular(true);
+
+    ov.addEventListener("click", async (e) => {
+      const el = e.target;
+      if (el === ov || el.closest("[data-cerrar]")) return cerrar();
+      if (el.closest("[data-copiar]")) return copiar(f.url);
+      const o = el.closest("[data-origen]");
+      if (o) { origen = o.dataset.origen; if (origen !== "real") pararEspera(); return pintar(); }
+      if (el.closest("[data-esperar]")) {
+        if (esperando) { pararEspera(); return pintar(); }
+        const desde = f.muestra_at || "", inicio = Date.now();
+        esperando = setInterval(async () => {
+          if (!document.body.contains(ov) || Date.now() - inicio > 10 * 60000) { pararEspera(); if (document.body.contains(ov)) pintar(); return; }
+          try {
+            const r = await api(`/flujos/${f.id}/captura?desde=${encodeURIComponent(desde)}`);
+            if (r.muestra) { pararEspera(); nuevaMuestra(r.muestra, r.muestra_at); aviso("Pedido recibido", "Ya puedes asignar sus datos."); }
+          } catch (er) { /* reintenta */ }
+        }, 3000);
+        return pintar();
+      }
+      if (el.closest("[data-usarjson]") || el.closest("[data-ejemplo]")) {
+        let m;
+        if (el.closest("[data-ejemplo]")) m = EJEMPLO_PEDIDO;
+        else { try { m = JSON.parse(ov.querySelector("#wbf-json").value); } catch (er) { return aviso("JSON no válido", "Revisa que esté completo y bien copiado.", true); } }
+        try { const r = await api("/flujos/" + f.id + "/muestra", { method: "POST", body: JSON.stringify({ muestra: m }) }); nuevaMuestra(m, r.muestra_at); }
+        catch (er) { aviso("No se pudo usar", er.message, true); }
+        return;
+      }
+      if (el.closest("[data-regla]")) { cfg.reglas.lista.push({ ruta: "", op: "igual", valor: "" }); pintar(); return recalcular(true); }
+      const q = el.closest("[data-rquitar]");
+      if (q) { cfg.reglas.lista.splice(Number(q.dataset.rquitar), 1); pintar(); return recalcular(true); }
+      if (el.closest("[data-prueba]")) {
+        const tel = ov.querySelector("#wbf-tel").value.trim();
+        if (!guardado) return aviso("Guarda primero", "Guarda el flujo antes de enviar la prueba.", true);
+        el.disabled = true; el.textContent = "Enviando…";
+        try { await api("/flujos/" + f.id + "/prueba", { method: "POST", body: JSON.stringify({ telefono: tel }) }); aviso("Prueba enviada", "Mira el WhatsApp de " + tel + "."); }
+        catch (er) { aviso("No se pudo enviar", er.message, true); }
+        el.disabled = false; el.textContent = "Enviar prueba";
+        return;
+      }
+      if (el.closest("[data-guardar]")) {
+        const t = tpl();
+        f.nombre = ov.querySelector("#wbf-nombre").value.trim();
+        f.activo = ov.querySelector("#wbf-activo").checked;
+        if (!f.nombre) return aviso("Falta el nombre", "Ponle un nombre al flujo.", true);
+        if (f.activo && !t) return aviso("Falta el template", "Elige el template que se enviará.", true);
+        if (f.activo && !cfg.telefono.ruta) return aviso("Falta el teléfono", "Elige de qué campo sale el teléfono del cliente.", true);
+        const sinAsignar = varsDe(t).filter((v) => { const m = cfg.vars[v]; return !m || (m._fijo ? !String(m.fijo || "").trim() : !m.ruta); });
+        if (f.activo && sinAsignar.length) return aviso("Faltan variables", "Asigna: " + sinAsignar.map((v) => "{{" + v + "}}").join(", "), true);
+        const b = el.closest("[data-guardar]");
+        b.disabled = true; b.textContent = "Guardando…";
+        try {
+          await api("/flujos/" + f.id, { method: "PUT", body: JSON.stringify({ nombre: f.nombre, activo: f.activo, conexion_id: f.conexion_id, template: t ? t.name : "", idioma: t ? t.language : "", config: configParaEnviar() }) });
+          guardado = true; pararEspera(); ov.remove(); alCerrar();
+          aviso("Flujo guardado", f.activo ? "Activo: los pedidos que lleguen al enlace enviarán el WhatsApp." : "Guardado (desactivado).");
+        } catch (er) { b.disabled = false; b.textContent = "💾 Guardar flujo"; aviso("No se pudo guardar", er.message, true); }
+      }
+    });
+    ov.addEventListener("change", (e) => {
+      const el = e.target;
+      if (el.id === "wbf-tpl") {
+        const [n, l] = el.value.split("|");
+        f.template = n || null; f.idioma = l || null;
+        completarVars(); f.nombre = ov.querySelector("#wbf-nombre").value; pintar(); return recalcular(true);
+      }
+      if (el.id === "wbf-con") { f.conexion_id = Number(el.value); f.template = null; f.nombre = ov.querySelector("#wbf-nombre").value; pintar(); return recalcular(true); }
+      const fm = el.closest("[data-mapa]");
+      if (fm) {
+        const m = mapaDe(fm.dataset.mapa);
+        if (el.matches("[data-campo]")) {
+          m._fijo = el.value === "__fijo";
+          m.ruta = m._fijo ? "" : el.value;
+          if (m.ruta === "line_items" && !m.formato) m.formato = "productos";
+          f.nombre = ov.querySelector("#wbf-nombre").value; f.activo = ov.querySelector("#wbf-activo").checked;
+          pintar();
+        } else if (el.matches("[data-formato]")) m.formato = el.value;
+        return recalcular();
+      }
+      if (el.matches("[data-boton]")) { const n = Number(el.value); if (n) cfg.botones[el.dataset.boton] = n; else delete cfg.botones[el.dataset.boton]; return; }
+      const rg = el.closest("[data-regla-i]");
+      if (rg) {
+        const r = cfg.reglas.lista[Number(rg.dataset.reglaI)];
+        if (el.matches("[data-rcampo]")) r.ruta = el.value;
+        if (el.matches("[data-rop]")) { r.op = el.value; const vi = rg.querySelector("[data-rvalor]"); vi.style.visibility = ["vacio", "no_vacio"].includes(r.op) ? "hidden" : ""; }
+        return recalcular();
+      }
+      if (el.name === "wbf-modo") { cfg.reglas.modo = el.value; return recalcular(); }
+    });
+    ov.addEventListener("input", (e) => {
+      const el = e.target;
+      if (el.id === "wbf-espera") cfg.espera = Math.max(0, Math.min(10080, Math.round(Number(el.value) || 0)));
+      else if (el.id === "wbf-prefijo") { cfg.prefijo = el.value.replace(/\D/g, ""); recalcular(); }
+      else if (el.matches("[data-fijo]")) { mapaDe(el.closest("[data-mapa]").dataset.mapa).fijo = el.value; recalcular(); }
+      else if (el.matches("[data-rvalor]")) { cfg.reglas.lista[Number(el.closest("[data-regla-i]").dataset.reglaI)].valor = el.value; recalcular(); }
+    });
+  }
+
+  // ---------- Lista de flujos (pestaña Webhook de Shopify) ----------
+  window.wbFlujosEn = function (box) {
+    estilos();
+    let flujos = [], conexiones = [], cargando = true, error = "";
+    const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+    const stat = (n, base, color, txt, extra = "") => `<td class="wbf-st"><b>${txt} (${pct(n, base)}%)</b><small>${n}/${base}${extra}</small><div class="wbf-bar"><i style="width:${pct(n, base)}%;background:${color}"></i></div></td>`;
+    const pintar = () => {
+      if (cargando) { box.innerHTML = '<div class="wbt-vacio">Cargando flujos…</div>'; return; }
+      if (error) { box.innerHTML = `<div class="wbt-vacio">⚠️ ${esc(error)}</div>`; return; }
+      if (!conexiones.length) { box.innerHTML = `<div class="wbt-vacio"><div style="font-size:44px">🔗</div><b style="color:inherit">Primero conecta tu número de WhatsApp</b><button class="wbt-b azul" onclick="abrirWhatbot('integraciones')">Ir a Integraciones</button></div>`; return; }
+      if (!flujos.length) { box.innerHTML = `<div class="wbt-vacio"><div style="font-size:44px">🔗</div><b style="color:inherit">Aún no tienes flujos</b><span>Crea uno con “+ Crear flujo”: te damos un enlace, lo pegas en Shopify y cada pedido que entre enviará tu template de WhatsApp<br>(por ejemplo, la confirmación del pedido contra reembolso).</span></div>`; return; }
+      box.innerHTML = `<div class="wbf" style="padding:6px 22px 20px;overflow-x:auto"><table>
+        <thead><tr><th>#</th><th>Flujo</th><th>Activo</th><th>Acciones</th><th>Recibidos</th><th>Enviados</th><th>Entregados</th><th>Leídos</th><th>Fallidos</th><th>No cumplen</th></tr></thead>
+        <tbody>${flujos.map((f, i) => {
+          const s = f.stats;
+          return `<tr><td style="font-weight:700">${i + 1}</td>
+            <td><b>${esc(f.nombre)}</b><div style="font-size:12px;color:#6b7280">Template: ${f.template ? esc(f.template) : '<span style="color:#b45309">sin elegir</span>'}${f.config.espera ? ` · espera ${f.config.espera} min` : ""}</div></td>
+            <td><label class="wbf-sw" title="${f.activo ? "Desactivar" : "Activar"}"><input type="checkbox" data-activo="${f.id}" ${f.activo ? "checked" : ""}><span></span></label></td>
+            <td style="white-space:nowrap"><button class="wbt-acc" data-editar="${f.id}" title="Editar">✏️</button><button class="wbt-acc" data-copiar="${f.id}" title="Copiar el enlace para Shopify">🔗</button><button class="wbt-acc" data-registro="${f.id}" title="Registro de envíos">📊</button><button class="wbt-acc" data-duplicar="${f.id}" title="Duplicar">⧉</button><button class="wbt-acc" data-borrar="${f.id}" title="Eliminar" style="color:#dc2626">🗑️</button></td>
+            <td style="font-weight:800;color:#0ea5e9;font-size:15px">${s.recibidos}</td>
+            ${stat(s.enviados, s.recibidos, "#0ea5e9", "Enviados", s.pendientes ? ` · ⏱ ${s.pendientes} en espera` : "")}
+            ${stat(s.entregados, s.enviados, "#22c55e", "Entregados")}
+            ${stat(s.leidos, s.entregados, "#eab308", "Leídos")}
+            ${stat(s.fallidos, s.recibidos, "#ef4444", "Fallidos")}
+            ${stat(s.omitidos, s.recibidos, "#6b7280", "Condición")}</tr>`;
+        }).join("")}</tbody></table></div>`;
+    };
+    const cargar = async () => {
+      cargando = true; error = ""; pintar();
+      try {
+        const [fl, cs] = await Promise.all([api("/flujos"), api("/conexiones")]);
+        flujos = fl; conexiones = Array.isArray(cs) ? cs : cs.conexiones || [];
+      } catch (e) { error = e.message; }
+      cargando = false; pintar();
+    };
+    cargar();
+
+    box.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-editar],[data-copiar],[data-registro],[data-duplicar],[data-borrar]");
+      if (!b) return;
+      const f = flujos.find((x) => x.id === Number(b.dataset.editar || b.dataset.copiar || b.dataset.registro || b.dataset.duplicar || b.dataset.borrar));
+      if (!f) return;
+      if (b.dataset.editar) editor(f.id, false, cargar);
+      else if (b.dataset.copiar) copiar(f.url);
+      else if (b.dataset.registro) registro(f);
+      else if (b.dataset.duplicar) api("/flujos/" + f.id + "/duplicar", { method: "POST" }).then(() => { aviso("Duplicado", "La copia tiene su propio enlace y está desactivada."); cargar(); }).catch((er) => aviso("Error", er.message, true));
+      else if (confirm(`¿Eliminar el flujo "${f.nombre}"? Su enlace dejará de funcionar en Shopify.`)) api("/flujos/" + f.id, { method: "DELETE" }).then(cargar).catch((er) => aviso("Error", er.message, true));
+    });
+    box.addEventListener("change", async (e) => {
+      const el = e.target.closest("[data-activo]");
+      if (!el) return;
+      try { await api("/flujos/" + el.dataset.activo + "/activo", { method: "POST", body: JSON.stringify({ activo: el.checked }) }); const f = flujos.find((x) => x.id === Number(el.dataset.activo)); if (f) f.activo = el.checked; }
+      catch (er) { el.checked = !el.checked; aviso("No se pudo cambiar", er.message, true); }
+    });
+    return {
+      nuevo: async () => {
+        if (!conexiones.length) return aviso("Sin número", "Primero conecta tu número en Integraciones.", true);
+        try { const f = await api("/flujos", { method: "POST", body: JSON.stringify({ conexion_id: conexiones[0].id, nombre: "Nuevo flujo" }) }); editor(f.id, true, cargar); }
+        catch (er) { aviso("Error", er.message, true); }
+      },
     };
   };
 })();
