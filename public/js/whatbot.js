@@ -1105,3 +1105,345 @@
     };
   };
 })();
+
+// =====================================================================
+// WHATBOT — Templates (sincronizados con Meta)
+// =====================================================================
+(function () {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const BASE = (typeof API_BASE !== "undefined" ? API_BASE : "") + "/api/whatbot";
+  async function api(ruta, opts = {}) {
+    const r = await fetch(BASE + ruta, { ...opts, headers: { "Content-Type": "application/json", Authorization: "Bearer " + (typeof getActiveToken === "function" ? getActiveToken() : localStorage.getItem("token")) } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Error " + r.status);
+    return j;
+  }
+  const aviso = (t, m, err) => (typeof showToast === "function" ? showToast(t, m, err ? "#dc2626" : "#22c55e") : alert(m));
+
+  const ESTADOS = { APPROVED: ["Aprobado", "#16a34a", "#dcfce7"], PENDING: ["En revisión", "#b45309", "#fef3c7"], REJECTED: ["Rechazado", "#dc2626", "#fee2e2"],
+    PAUSED: ["Pausado", "#7c3aed", "#ede9fe"], DISABLED: ["Desactivado", "#6b7280", "#f3f4f6"], IN_APPEAL: ["En apelación", "#b45309", "#fef3c7"],
+    PENDING_DELETION: ["Eliminándose", "#6b7280", "#f3f4f6"], LIMIT_EXCEEDED: ["Límite superado", "#dc2626", "#fee2e2"] };
+  const CATEGORIAS = { MARKETING: "Marketing", UTILITY: "Utilidad", AUTHENTICATION: "Autenticación" };
+  const CABECERAS = { NONE: ["🚫", "Ninguna"], TEXT: ["T", "Texto"], IMAGE: ["🖼️", "Imagen"], VIDEO: ["🎬", "Vídeo"], DOCUMENT: ["📄", "Documento"] };
+  const ACEPTA = { IMAGE: "image/jpeg,image/png", VIDEO: "video/mp4", DOCUMENT: "application/pdf" };
+  const IDIOMAS = { es: "Español", es_ES: "Español (España)", es_MX: "Español (México)", es_AR: "Español (Argentina)", en_US: "Inglés (EE. UU.)", en_GB: "Inglés (Reino Unido)",
+    pt_BR: "Portugués (Brasil)", pt_PT: "Portugués (Portugal)", fr: "Francés", it: "Italiano", de: "Alemán" };
+  const VARIABLES = [["nombre", "Nombre del cliente", "María"], ["pedido", "Número de pedido", "#1001"], ["total", "Total del pedido", "49,90 €"],
+    ["productos", "Productos", "Camiseta azul x1"], ["direccion", "Dirección", "Calle Mayor 1"], ["ciudad", "Ciudad", "Madrid"], ["cp", "Código postal", "28001"],
+    ["telefono", "Teléfono", "+34 600 000 000"], ["seguimiento", "Nº de seguimiento", "1234567890"], ["tienda", "Nombre de la tienda", "Mi Tienda"]];
+  const EJEMPLO = Object.fromEntries(VARIABLES.map((v) => [v[0], v[2]]));
+
+  function estilos() {
+    if (document.getElementById("wbt-css")) return;
+    const s = document.createElement("style");
+    s.id = "wbt-css";
+    s.textContent = `
+      .wbt{border:1px solid var(--border);border-radius:14px;background:#fff;min-height:380px}
+      body.dark .wbt{background:var(--card)}
+      .wbt-cab{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+      .wbt-cab h3{margin:0;font-size:18px;font-weight:800}.wbt-cab p{margin:3px 0 0;font-size:13px;color:#6b7280}
+      .wbt-b{height:38px;padding:0 15px;border-radius:10px;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;border:1px solid #d1d5db;background:#fff;color:#1f2937}
+      .wbt-b:hover{border-color:#7dd3fc;background:#f0f9ff}
+      .wbt-b.azul{border:none;background:#0ea5e9;color:#fff}.wbt-b.azul:hover{background:#0284c7}
+      .wbt table{width:100%;border-collapse:collapse;font-size:13.5px}
+      .wbt th{padding:10px 8px;border-bottom:1px solid var(--border);text-align:left;color:#6b7280;font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;white-space:nowrap}
+      .wbt td{padding:12px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+      .wbt tr:hover td{background:#f8fcff}
+      .wbt-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+      .wbt-pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+      .wbt-acc{width:32px;height:32px;border:1px solid #e5e7eb;background:#fff;border-radius:8px;cursor:pointer;font-size:14px;margin-left:4px}
+      .wbt-acc:hover{background:#f0f9ff;border-color:#7dd3fc}
+      .wbt-vacio{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:60px 20px;text-align:center;color:#6b7280;font-size:14px}
+      .wbt-m{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:99999;padding:16px}
+      .wbt-mc{background:#fff;color:#1f2937;border-radius:16px;width:100%;max-width:1080px;max-height:94vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+      .wbt-mh{padding:16px 22px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;justify-content:space-between}
+      .wbt-mb{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:18px 22px;overflow-y:auto}
+      .wbt-sec{border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;font-size:13.5px}
+      .wbt-sec>b{font-size:14.5px}.wbt-sec small{color:#6b7280}
+      .wbt-sec label{display:flex;flex-direction:column;gap:5px;font-weight:600}
+      .wbt-in{height:40px;border:1px solid #d1d5db;border-radius:9px;padding:0 12px;font:inherit;width:100%;background:#fff;box-sizing:border-box}
+      .wbt-in:disabled{background:#f3f4f6;color:#6b7280}
+      textarea.wbt-in{height:auto;padding:10px 12px;resize:vertical;min-height:130px}
+      .wbt-op{display:flex;gap:8px;flex-wrap:wrap}
+      .wbt-op button{flex:1;min-width:86px;height:58px;border:1.5px solid #e5e7eb;border-radius:10px;background:#fff;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:#374151}
+      .wbt-op button.on{border-color:#0ea5e9;background:#f0f9ff;color:#0369a1}
+      .wbt-op.bajo button{height:40px;flex-direction:row}
+      .wbt-tool{display:flex;gap:6px;flex-wrap:wrap;position:relative}
+      .wbt-tool button{height:32px;padding:0 11px;border:1px solid #d1d5db;background:#fff;border-radius:8px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+      .wbt-vars{position:absolute;top:36px;left:0;z-index:5;background:#fff;border:1px solid #e5e7eb;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.15);padding:6px;min-width:260px}
+      .wbt-tool .wbt-vars button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;border:none;background:none;height:32px;padding:0 10px;border-radius:7px;font-weight:600}
+      .wbt-tool .wbt-vars button:hover{background:#f0f9ff}.wbt-vars code{color:#0284c7;font-size:12px}
+      .wbt-bot{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:center;background:#f8fcff;border:1px solid #bae6fd;border-radius:10px;padding:8px}
+      .wbt-prev{position:sticky;top:0;align-self:start}
+      .wbt-wa{background:#e5ddd5;border-radius:14px;padding:16px 14px;min-height:260px}
+      .wbt-bur{background:#fff;border-radius:0 10px 10px 10px;box-shadow:0 1px 1px rgba(0,0,0,.12);max-width:290px;overflow:hidden;font-size:13.5px;color:#111}
+      .wbt-bur .med{height:150px;background:#cfd8dc;display:flex;align-items:center;justify-content:center;font-size:38px;overflow:hidden}
+      .wbt-bur .med img{width:100%;height:100%;object-fit:cover}
+      .wbt-bur .tx{padding:8px 10px 4px;white-space:pre-wrap;word-wrap:break-word;line-height:1.4}
+      .wbt-bur .hd{font-weight:800;padding:8px 10px 0}
+      .wbt-bur .ft{padding:0 10px 6px;color:#8696a0;font-size:12px}
+      .wbt-bur .hr{text-align:right;color:#8696a0;font-size:11px;padding:0 10px 6px}
+      .wbt-bur .bt{border-top:1px solid #e9edef;text-align:center;color:#0096de;font-weight:600;padding:9px;font-size:13.5px}
+      .wbt-var{background:#e0f2fe;color:#0369a1;border-radius:4px;padding:0 3px;font-weight:600}
+      @media (max-width:900px){.wbt-mb{grid-template-columns:1fr}}
+    `;
+    document.head.appendChild(s);
+  }
+
+  // WhatsApp: *negrita* _cursiva_ ~tachado~; las variables se ven con su dato de ejemplo
+  function formato(t) {
+    return esc(t)
+      .replace(/\{\{\s*([^{}]*?)\s*\}\}/g, (m, v) => `<span class="wbt-var" title="{{${esc(v)}}}">${esc(EJEMPLO[v] || "{{" + v + "}}")}</span>`)
+      .replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/(^|[\s>])_([^_\n]+)_/g, "$1<i>$2</i>").replace(/~([^~\n]+)~/g, "<s>$1</s>");
+  }
+  function burbuja(d) {
+    const h = d.cabecera || {};
+    let cab = "";
+    if (h.formato === "TEXT" && h.texto) cab = `<div class="hd">${esc(h.texto)}</div>`;
+    else if (h.formato && h.formato !== "NONE" && h.formato !== "TEXT") {
+      const img = h.formato === "IMAGE" && (h.local || h.previa);
+      cab = `<div class="med">${img ? `<img src="${esc(img)}" alt="">` : CABECERAS[h.formato][0]}</div>`;
+    }
+    const botones = (d.botones || []).map((b) => `<div class="bt">${b.tipo === "url" ? "↗ " : b.tipo === "telefono" ? "📞 " : "↩ "}${esc(b.texto || "Botón")}</div>`).join("");
+    return `<div class="wbt-wa"><div class="wbt-bur">${cab}<div class="tx">${d.cuerpo ? formato(d.cuerpo) : '<span style="color:#9ca3af">Tu mensaje aparecerá aquí…</span>'}</div>
+      ${d.pie ? `<div class="ft">${esc(d.pie)}</div>` : ""}<div class="hr">12:00</div>${botones}</div></div>`;
+  }
+
+  // Template de Meta -> datos del editor
+  function aEditor(t) {
+    const c = t.components || [];
+    const H = c.find((x) => x.type === "HEADER"), B = c.find((x) => x.type === "BODY"), F = c.find((x) => x.type === "FOOTER"), BT = c.find((x) => x.type === "BUTTONS");
+    const otros = (BT?.buttons || []).filter((b) => !["QUICK_REPLY", "URL", "PHONE_NUMBER"].includes(b.type)).length;
+    return {
+      id: t.id, conexion_id: t.conexion_id, nombre: t.name, idioma: t.language, categoria: t.category === "UTILITY" ? "UTILITY" : "MARKETING", estado: t.status, otros,
+      motivo: t.rejected_reason && t.rejected_reason !== "NONE" ? t.rejected_reason : "",
+      cabecera: { formato: H ? H.format : "NONE", texto: H && H.format === "TEXT" ? H.text : "", previa: H?.example?.header_handle?.[0] || "" },
+      cuerpo: B ? B.text : "", pie: F ? F.text : "",
+      botones: (BT?.buttons || []).map((b) => b.type === "QUICK_REPLY" ? { tipo: "respuesta", texto: b.text } : b.type === "URL" ? { tipo: "url", texto: b.text, url: b.url }
+        : b.type === "PHONE_NUMBER" ? { tipo: "telefono", texto: b.text, telefono: b.phone_number } : null).filter(Boolean),
+    };
+  }
+
+  function editor(base, modo, conexiones, alGuardar) {
+    document.getElementById("wbt-modal")?.remove();
+    const editando = modo === "editar", soloVer = modo === "ver";
+    const d = base ? JSON.parse(JSON.stringify(base)) : { conexion_id: conexiones[0]?.id, nombre: "", idioma: "es", categoria: "MARKETING", cabecera: { formato: "NONE", texto: "" }, cuerpo: "", pie: "", botones: [] };
+    if (modo === "duplicar") { d.nombre = (d.nombre + "_copia").slice(0, 500); delete d.id; }
+    let respuestas = [], menuVars = false;
+    const ov = document.createElement("div");
+    ov.id = "wbt-modal"; ov.className = "wbt-m";
+    document.body.appendChild(ov);
+    api("/respuestas").then((r) => { respuestas = r; const dl = ov.querySelector("#wbt-resp"); if (dl) dl.innerHTML = respuestas.map((x) => `<option value="${esc(x.titulo)}">`).join(""); }).catch(() => {});
+    const dis = soloVer ? "disabled" : "";
+    const bloqueado = editando || soloVer ? "disabled" : "";
+    const pintar = () => {
+      const h = d.cabecera;
+      ov.innerHTML = `<div class="wbt-mc">
+        <div class="wbt-mh"><b style="font-size:16px">📄 ${soloVer ? "Ver" : editando ? "Editar" : "Nuevo"} template</b><button data-cerrar style="border:none;background:none;font-size:24px;cursor:pointer;color:#6b7280;line-height:1">×</button></div>
+        <div class="wbt-mb">
+          <div style="display:flex;flex-direction:column;gap:14px">
+            ${soloVer && d.estado === "REJECTED" ? `<div style="padding:12px 14px;border-radius:10px;background:#fee2e2;color:#991b1b;font-size:13px"><b>Meta lo rechazó.</b> ${d.motivo ? "Motivo: " + esc(d.motivo) : ""}</div>` : ""}
+            ${editando ? `<div style="padding:12px 14px;border-radius:10px;background:#fef3c7;color:#92400e;font-size:13px;line-height:1.5">Al guardar, Meta lo vuelve a revisar. El nombre y el idioma no se pueden cambiar, y un template aprobado solo se puede editar <b>1 vez al día</b> (máx. 10 al mes).${d.otros ? " Este template tiene botones de un tipo que aquí no se puede editar: se quitarán." : ""}</div>` : ""}
+            <div class="wbt-sec"><b>Información básica</b>
+              ${conexiones.length > 1 ? `<label>Número de WhatsApp<select id="wbt-con" class="wbt-in" ${bloqueado}>${conexiones.map((c) => `<option value="${c.id}" ${c.id === d.conexion_id ? "selected" : ""}>${esc(c.numero)} · ${esc(c.nombre || "")}</option>`).join("")}</select></label>` : ""}
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+                <label>Nombre del template<input id="wbt-nombre" class="wbt-in" maxlength="500" value="${esc(d.nombre)}" placeholder="confirmacion_pedido" ${bloqueado}></label>
+                <label>Idioma<select id="wbt-idioma" class="wbt-in" ${bloqueado}>${Object.entries({ ...IDIOMAS, ...(IDIOMAS[d.idioma] ? {} : { [d.idioma]: d.idioma }) }).map(([k, v]) => `<option value="${esc(k)}" ${k === d.idioma ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
+              </div>
+              ${bloqueado ? "" : "<small>Solo minúsculas, números y guion bajo (los espacios se convierten en _).</small>"}
+            </div>
+            <div class="wbt-sec"><b>Categoría</b>
+              <div class="wbt-op bajo">${[["MARKETING", "📣 Marketing"], ["UTILITY", "🧾 Utilidad"]].map(([k, v]) => `<button data-cat="${k}" class="${d.categoria === k ? "on" : ""}" ${dis}>${v}</button>`).join("")}</div>
+              <small>Utilidad: avisos sobre un pedido (confirmación, envío…), más baratos. Marketing: promociones. Meta puede cambiar la categoría si no encaja.</small>
+            </div>
+            <div class="wbt-sec"><b>Cabecera <small>(opcional)</small></b>
+              <div class="wbt-op">${Object.entries(CABECERAS).map(([k, v]) => `<button data-cab="${k}" class="${h.formato === k ? "on" : ""}" ${dis}><span style="font-size:17px">${v[0]}</span>${v[1]}</button>`).join("")}</div>
+              ${h.formato === "TEXT" ? `<input id="wbt-cabtxt" class="wbt-in" maxlength="60" value="${esc(h.texto)}" placeholder="Texto de la cabecera (máx. 60)" ${dis}>` : ""}
+              ${["IMAGE", "VIDEO", "DOCUMENT"].includes(h.formato) && !soloVer ? `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <label class="wbt-b azul" style="display:inline-flex;flex-direction:row;align-items:center">📎 ${h.media || h.previa ? "Cambiar archivo" : "Subir archivo"}<input type="file" id="wbt-arch" accept="${ACEPTA[h.formato]}" style="display:none"></label>
+                <span style="font-size:12.5px;color:${h.media ? "#15803d" : "#6b7280"}">${h.subiendo ? "Subiendo…" : h.media ? "✓ " + esc(h.nombreArch || "Archivo subido") : h.previa ? "Se mantiene el archivo actual" : "Ningún archivo (máx. 8 MB)"}</span></div>
+                <small>Es el ejemplo que verá Meta al revisarlo. ${h.formato === "IMAGE" ? "JPG o PNG." : h.formato === "VIDEO" ? "MP4." : "PDF."}</small>` : ""}
+            </div>
+            <div class="wbt-sec"><b>Mensaje</b>
+              ${soloVer ? "" : `<div class="wbt-tool">
+                <button data-varmenu>{ } Insertar variable ▾</button><button data-marca="*" title="Negrita"><b>B</b></button><button data-marca="_" title="Cursiva"><i>I</i></button><button data-marca="~" title="Tachado"><s>S</s></button>
+                ${menuVars ? `<div class="wbt-vars">${VARIABLES.map((v) => `<button data-var="${v[0]}"><span>${v[1]}</span><code>{{${v[0]}}}</code></button>`).join("")}</div>` : ""}
+              </div>`}
+              <textarea id="wbt-cuerpo" class="wbt-in" maxlength="1024" placeholder="Hola {{nombre}}, hemos recibido tu pedido {{pedido}} 🎉" ${dis}>${esc(d.cuerpo)}</textarea>
+              <small><span id="wbt-cont">${d.cuerpo.length}</span>/1024 · Las variables se rellenan con los datos del pedido al enviarlo. El mensaje no puede empezar ni terminar con una variable.</small>
+            </div>
+            <div class="wbt-sec"><b>Pie <small>(opcional)</small></b>
+              <input id="wbt-pie" class="wbt-in" maxlength="60" value="${esc(d.pie)}" placeholder="Texto pequeño al final (máx. 60)" ${dis}>
+            </div>
+            <div class="wbt-sec"><b>Botones <small>(opcional, máx. 10)</small></b>
+              ${d.botones.map((b, i) => `<div class="wbt-bot">
+                <span style="font-size:12px;font-weight:700;color:#0369a1;white-space:nowrap">${b.tipo === "respuesta" ? "↩ Respuesta" : b.tipo === "url" ? "↗ Enlace" : "📞 Llamada"}</span>
+                <input class="wbt-in" data-btxt="${i}" maxlength="25" value="${esc(b.texto)}" placeholder="Texto del botón (máx. 25)" ${b.tipo === "respuesta" ? 'list="wbt-resp"' : ""} ${dis}>
+                ${b.tipo === "url" ? `<input class="wbt-in" data-burl="${i}" value="${esc(b.url || "")}" placeholder="https://…" ${dis}>` : b.tipo === "telefono" ? `<input class="wbt-in" data-btel="${i}" value="${esc(b.telefono || "")}" placeholder="+34 600 000 000" ${dis}>` : '<small style="font-size:11.5px">Si coincide con el título de una respuesta automática, se envía al pulsarlo.</small>'}
+                ${soloVer ? "<span></span>" : `<button class="wbt-acc" data-bquitar="${i}" title="Quitar" style="color:#dc2626">✕</button>`}
+              </div>`).join("")}
+              ${!soloVer && d.botones.length < 10 ? `<div class="wbt-tool"><button data-badd="respuesta">+ ↩ Respuesta rápida</button><button data-badd="url">+ ↗ Enlace</button><button data-badd="telefono">+ 📞 Llamada</button></div>` : ""}
+              ${!d.botones.length && soloVer ? "<small>Sin botones</small>" : ""}
+              <datalist id="wbt-resp">${respuestas.map((x) => `<option value="${esc(x.titulo)}">`).join("")}</datalist>
+            </div>
+          </div>
+          <div class="wbt-prev"><div style="font-weight:800;margin-bottom:8px">👁️ Vista previa</div><div id="wbt-vista">${burbuja(d)}</div>
+            <small style="display:block;margin-top:8px;color:#6b7280">Las variables se muestran con un dato de ejemplo.</small></div>
+        </div>
+        <div style="padding:14px 22px;border-top:1px solid #e5e7eb;display:flex;justify-content:flex-end;gap:10px">
+          <button data-cerrar class="wbt-b">${soloVer ? "Cerrar" : "Cancelar"}</button>
+          ${soloVer ? "" : `<button id="wbt-guardar" class="wbt-b azul">📤 ${editando ? "Guardar y enviar a Meta" : "Enviar a revisión de Meta"}</button>`}
+        </div></div>`;
+    };
+    const leer = () => {
+      const q = (s) => ov.querySelector(s);
+      if (q("#wbt-con")) d.conexion_id = Number(q("#wbt-con").value);
+      if (q("#wbt-nombre")) d.nombre = q("#wbt-nombre").value;
+      if (q("#wbt-idioma")) d.idioma = q("#wbt-idioma").value;
+      if (q("#wbt-cabtxt")) d.cabecera.texto = q("#wbt-cabtxt").value;
+      if (q("#wbt-cuerpo")) d.cuerpo = q("#wbt-cuerpo").value;
+      if (q("#wbt-pie")) d.pie = q("#wbt-pie").value;
+      ov.querySelectorAll("[data-btxt]").forEach((x) => { d.botones[+x.dataset.btxt].texto = x.value; });
+      ov.querySelectorAll("[data-burl]").forEach((x) => { d.botones[+x.dataset.burl].url = x.value; });
+      ov.querySelectorAll("[data-btel]").forEach((x) => { d.botones[+x.dataset.btel].telefono = x.value; });
+    };
+    const vista = () => { const v = ov.querySelector("#wbt-vista"); if (v) v.innerHTML = burbuja(d); const c = ov.querySelector("#wbt-cont"); if (c) c.textContent = d.cuerpo.length; };
+    let sel = [0, 0];
+    const insertar = (antes, despues = "") => {
+      const [a, b] = sel;
+      d.cuerpo = d.cuerpo.slice(0, a) + antes + d.cuerpo.slice(a, b) + despues + d.cuerpo.slice(b);
+      menuVars = false; pintar();
+      const t2 = ov.querySelector("#wbt-cuerpo"); t2.focus();
+      const pos = b + antes.length + despues.length; t2.setSelectionRange(pos, pos);
+    };
+    pintar();
+    // Recordar donde estaba el cursor del mensaje (al abrir el menu de variables se pierde el foco)
+    const guardarSel = (e) => { if (e.target.id === "wbt-cuerpo") sel = [e.target.selectionStart, e.target.selectionEnd]; };
+    ov.addEventListener("keyup", guardarSel); ov.addEventListener("mouseup", guardarSel);
+    ov.addEventListener("input", (e) => { leer(); guardarSel(e); vista(); });
+    ov.addEventListener("click", async (e) => {
+      if (e.target === ov || e.target.closest("[data-cerrar]")) { ov.remove(); return; }
+      if (soloVer) return;
+      const el = e.target.closest("[data-cat],[data-cab],[data-varmenu],[data-var],[data-marca],[data-badd],[data-bquitar],#wbt-guardar");
+      if (!el) { if (menuVars && !e.target.closest(".wbt-vars")) { menuVars = false; leer(); pintar(); } return; }
+      leer();
+      if (el.dataset.var) return insertar("{{" + el.dataset.var + "}}");
+      if (el.dataset.marca) return insertar(el.dataset.marca, el.dataset.marca);
+      if (el.dataset.cat) d.categoria = el.dataset.cat;
+      else if (el.dataset.cab) {
+        d.cabecera.formato = el.dataset.cab;
+        d.cabecera.previa = base?.cabecera?.formato === el.dataset.cab ? base.cabecera.previa : "";
+        delete d.cabecera.media; delete d.cabecera.local;
+      }
+      else if (el.hasAttribute("data-varmenu")) menuVars = !menuVars;
+      else if (el.dataset.badd) d.botones.push({ tipo: el.dataset.badd, texto: "" });
+      else if (el.dataset.bquitar) d.botones.splice(+el.dataset.bquitar, 1);
+      else if (el.id === "wbt-guardar") {
+        if (d.cabecera.subiendo) return aviso("Espera", "Aún se está subiendo el archivo.", true);
+        el.disabled = true; el.textContent = "Enviando a Meta…";
+        try {
+          const cuerpo = JSON.stringify({ conexion_id: d.conexion_id, nombre: d.nombre, idioma: d.idioma, categoria: d.categoria,
+            cabecera: { formato: d.cabecera.formato, texto: d.cabecera.texto, media: d.cabecera.media }, cuerpo: d.cuerpo, pie: d.pie, botones: d.botones });
+          if (editando) await api("/templates/" + d.id, { method: "PUT", body: cuerpo });
+          else await api("/templates", { method: "POST", body: cuerpo });
+          ov.remove();
+          aviso("Enviado a Meta", "El template está en revisión. Suele tardar de unos minutos a unas horas.");
+          alGuardar();
+        } catch (er) { el.disabled = false; el.textContent = "📤 " + (editando ? "Guardar y enviar a Meta" : "Enviar a revisión de Meta"); aviso("Meta no lo aceptó", er.message, true); }
+        return;
+      }
+      pintar();
+    });
+    ov.addEventListener("change", (e) => {
+      if (e.target.id !== "wbt-arch" || !e.target.files[0]) return;
+      const file = e.target.files[0];
+      if (file.size > 8 * 1024 * 1024) return aviso("Archivo muy grande", "Máximo 8 MB.", true);
+      leer();
+      const h = d.cabecera;
+      h.subiendo = true; h.local = h.formato === "IMAGE" ? URL.createObjectURL(file) : ""; pintar();
+      const fr = new FileReader();
+      fr.onload = async () => {
+        try { const r = await api("/media", { method: "POST", body: JSON.stringify({ nombre: file.name, mime: file.type, base64: fr.result }) }); h.media = r.token; h.nombreArch = file.name; }
+        catch (er) { h.local = ""; aviso("No se pudo subir", er.message, true); }
+        h.subiendo = false; leer(); pintar();
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+
+  window.wbRenderTemplates = function (box) {
+    estilos();
+    box.className = "card";
+    box.style.padding = "0"; box.style.border = "none"; box.style.background = "transparent";
+    let datos = { templates: [], conexiones: [], errores: [] }, q = "", cargando = true, error = "";
+    const visibles = () => datos.templates.filter((t) => !q || (t.name + " " + JSON.stringify(t.components || "")).toLowerCase().includes(q.toLowerCase()));
+
+    const tabla = () => {
+      if (cargando) return '<div class="wbt-vacio">Cargando templates desde Meta…</div>';
+      if (error) return `<div class="wbt-vacio">⚠️ ${esc(error)}</div>`;
+      if (!datos.conexiones.length) return `<div class="wbt-vacio"><div style="font-size:44px">📄</div><b style="color:inherit">Primero conecta tu número de WhatsApp</b><span>Los templates pertenecen a tu cuenta de WhatsApp Business.</span><button class="wbt-b azul" onclick="abrirWhatbot('integraciones')">Ir a Integraciones</button></div>`;
+      if (!datos.templates.length) return '<div class="wbt-vacio"><div style="font-size:44px">📄</div><b style="color:inherit">Aún no tienes templates</b><span>Crea el primero con el botón “+ Crear template”.</span></div>';
+      const varios = datos.conexiones.length > 1;
+      const vis = visibles();
+      return `<div style="padding:4px 22px 20px;overflow-x:auto"><table>
+        <thead><tr><th>#</th><th>ID</th><th>Nombre</th><th>Categoría</th><th>Cabecera</th><th>Estado</th>${varios ? "<th>Número</th>" : ""}<th style="text-align:right">Acciones</th></tr></thead>
+        <tbody>${vis.map((t, i) => {
+          const e = ESTADOS[t.status] || [t.status, "#6b7280", "#f3f4f6"];
+          const H = (t.components || []).find((x) => x.type === "HEADER");
+          const motivo = t.status === "REJECTED" && t.rejected_reason && t.rejected_reason !== "NONE" ? t.rejected_reason : "";
+          return `<tr>
+            <td style="font-weight:700">${i + 1}</td>
+            <td style="color:#6b7280;font-size:12.5px">${esc(t.id)}</td>
+            <td><b>${esc(t.name)}</b><div style="font-size:11.5px;color:#6b7280">${esc(IDIOMAS[t.language] || t.language)}</div></td>
+            <td>${esc(CATEGORIAS[t.category] || t.category)}</td>
+            <td>${H ? esc(CABECERAS[H.format]?.[1] || H.format) : "—"}</td>
+            <td><span class="wbt-pill" style="color:${e[1]};background:${e[2]}" ${motivo ? `title="Motivo: ${esc(motivo)}"` : ""}>${esc(e[0])}</span></td>
+            ${varios ? `<td style="white-space:nowrap">${esc(t.numero)}</td>` : ""}
+            <td style="text-align:right;white-space:nowrap">
+              <button class="wbt-acc" data-ver="${i}" title="Ver">👁️</button>
+              <button class="wbt-acc" data-editar="${i}" title="Editar">✏️</button>
+              <button class="wbt-acc" data-duplicar="${i}" title="Duplicar">⧉</button>
+              <button class="wbt-acc" data-borrar="${i}" title="Eliminar" style="color:#dc2626">🗑️</button>
+            </td></tr>`;
+        }).join("")}</tbody></table>${!vis.length ? '<div class="wbt-vacio">Ningún template coincide con la búsqueda.</div>' : ""}</div>`;
+    };
+    const pintar = () => {
+      box.innerHTML = `<div class="wbt">
+        <div class="wbt-cab"><div><h3>📄 Templates de WhatsApp</h3><p>Crea y gestiona tus plantillas. Se sincronizan con Meta, que las revisa antes de poder usarlas.</p></div>
+          <div style="display:flex;gap:10px"><button class="wbt-b" id="wbt-sync">↻ Sincronizar con Meta</button><button class="wbt-b azul" id="wbt-nuevo">+ Crear template</button></div></div>
+        ${datos.errores?.length ? `<div style="margin:14px 22px 0;padding:10px 14px;border-radius:10px;background:#fee2e2;color:#991b1b;font-size:13px">⚠️ ${datos.errores.map(esc).join("<br>")}</div>` : ""}
+        <div style="padding:16px 22px 8px"><input id="wbt-buscar" class="wbt-in" style="max-width:340px" placeholder="Buscar template…" value="${esc(q)}"></div>
+        <div id="wbt-tabla">${tabla()}</div></div>`;
+    };
+    const cargar = async () => {
+      cargando = true; error = ""; pintar();
+      try { datos = await api("/templates"); } catch (e) { error = e.message; }
+      cargando = false; pintar();
+    };
+    cargar();
+
+    box.onclick = async (e) => {
+      if (e.target.closest("#wbt-sync")) return cargar();
+      if (e.target.closest("#wbt-nuevo")) {
+        if (!datos.conexiones.length) return aviso("Sin número", "Primero conecta tu número en Integraciones.", true);
+        return editor(null, "nuevo", datos.conexiones, cargar);
+      }
+      const b = e.target.closest("[data-ver],[data-editar],[data-duplicar],[data-borrar]");
+      if (!b) return;
+      const t = visibles()[Number(b.dataset.ver ?? b.dataset.editar ?? b.dataset.duplicar ?? b.dataset.borrar)];
+      if (!t) return;
+      if (b.dataset.ver) editor(aEditor(t), "ver", datos.conexiones, cargar);
+      else if (b.dataset.editar) editor(aEditor(t), "editar", datos.conexiones, cargar);
+      else if (b.dataset.duplicar) editor(aEditor(t), "duplicar", datos.conexiones, cargar);
+      else if (confirm(`¿Eliminar el template "${t.name}"? Se borra también en Meta y no se puede deshacer.`)) {
+        try { await api(`/templates/${t.id}?conexion_id=${t.conexion_id}&nombre=${encodeURIComponent(t.name)}`, { method: "DELETE" }); aviso("Eliminado", "Template eliminado en Meta."); cargar(); }
+        catch (er) { aviso("No se pudo eliminar", er.message, true); }
+      }
+    };
+    box.oninput = (e) => {
+      if (e.target.id !== "wbt-buscar") return;
+      q = e.target.value;
+      const tb = box.querySelector("#wbt-tabla"); if (tb) tb.innerHTML = tabla();
+    };
+  };
+})();

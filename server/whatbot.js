@@ -620,6 +620,188 @@ router.post("/nuevo-chat", async (req, res) => {
   }
 });
 
+// ---------------- Templates (sincronizados con Meta) ----------------
+const RE_VAR = /\{\{\s*([^{}]*?)\s*\}\}/g;
+const nombresVars = (s) => [...String(s || "").matchAll(RE_VAR)].map((m) => m[1]);
+// Ejemplos que Meta pide al crear un template con variables
+const EJEMPLOS_VAR = { nombre: "María", pedido: "#1001", total: "49,90 €", productos: "Camiseta azul x1", direccion: "Calle Mayor 1",
+  ciudad: "Madrid", cp: "28001", telefono: "+34 600 000 000", seguimiento: "1234567890", tienda: "Mi Tienda" };
+
+async function conexionDe(userId, id) {
+  const c = await db.get(`SELECT * FROM wa_conexiones WHERE id = ? AND user_id = ?`, [id, userId]);
+  if (!c) { const e = new Error("Número de WhatsApp no encontrado"); e.status = 404; throw e; }
+  return c;
+}
+
+// Sube un archivo a Meta (subida reanudable) y devuelve el "handle" que exige el ejemplo de cabecera
+async function subirHandle(token, buffer, mime, nombre) {
+  const appId = process.env.META_APP_ID || "";
+  const u = new URL(`${API}/${appId}/uploads`);
+  u.searchParams.set("file_name", nombre || "archivo");
+  u.searchParams.set("file_length", String(buffer.length));
+  u.searchParams.set("file_type", mime || "application/octet-stream");
+  const r1 = await fetch(u, { method: "POST", headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30000) });
+  const j1 = await r1.json().catch(() => ({}));
+  if (!j1.id) throw new Error((j1.error && j1.error.message) || "Meta no aceptó el archivo de la cabecera");
+  const r2 = await fetch(`${API}/${j1.id}`, { method: "POST", headers: { Authorization: `OAuth ${token}`, file_offset: "0" }, body: buffer, signal: AbortSignal.timeout(60000) });
+  const j2 = await r2.json().catch(() => ({}));
+  if (!j2.h) throw new Error((j2.error && j2.error.message) || "Meta no aceptó el archivo de la cabecera");
+  return j2.h;
+}
+
+const FORMATOS = ["NONE", "TEXT", "IMAGE", "VIDEO", "DOCUMENT"];
+// Convierte lo que manda el editor en los "components" de Meta (con variables por nombre: {{nombre}})
+async function componentesDesde(userId, token, d, original) {
+  const err = (m) => { const e = new Error(m); e.status = 400; throw e; };
+  const comps = [];
+  const h = d.cabecera || {};
+  const fmt = FORMATOS.includes(h.formato) ? h.formato : "NONE";
+  if (fmt === "TEXT") {
+    const t = String(h.texto || "").trim();
+    if (!t) err("Escribe el texto de la cabecera o quita la cabecera");
+    if (t.length > 60) err("La cabecera admite como máximo 60 caracteres");
+    if (nombresVars(t).length) err("La cabecera no puede llevar variables");
+    comps.push({ type: "HEADER", format: "TEXT", text: t });
+  } else if (fmt !== "NONE") {
+    let handle;
+    if (h.media) {
+      const m = await db.get(`SELECT nombre, mime, datos FROM wa_media WHERE token = ? AND user_id = ?`, [h.media, userId]);
+      if (!m) err("No se encontró el archivo de la cabecera; vuelve a subirlo");
+      handle = await subirHandle(token, Buffer.from(m.datos, "base64"), m.mime, m.nombre);
+    } else {
+      // Editando sin cambiar el archivo: Meta exige el ejemplo otra vez, se reutiliza el que ya tenia
+      const prev = (original?.components || []).find((x) => x.type === "HEADER" && x.format === fmt);
+      const url = prev?.example?.header_handle?.[0];
+      if (!url) err("Sube el archivo de la cabecera");
+      const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
+      if (!r.ok) err("No se pudo reutilizar el archivo anterior; vuelve a subirlo");
+      handle = await subirHandle(token, Buffer.from(await r.arrayBuffer()), r.headers.get("content-type") || "", "cabecera");
+    }
+    comps.push({ type: "HEADER", format: fmt, example: { header_handle: [handle] } });
+  }
+
+  const cuerpo = String(d.cuerpo || "").trim();
+  if (!cuerpo) err("Escribe el mensaje");
+  if (cuerpo.length > 1024) err("El mensaje admite como máximo 1024 caracteres");
+  const vars = nombresVars(cuerpo);
+  const posicional = vars.length > 0 && vars.every((v) => /^\d+$/.test(v));
+  if (!posicional) for (const v of vars) if (!/^[a-z][a-z0-9_]*$/.test(v)) err(`La variable {{${v}}} no es válida: usa minúsculas, números y guion bajo`);
+  if (/^\{\{[^{}]*\}\}/.test(cuerpo) || /\{\{[^{}]*\}\}\s*$/.test(cuerpo)) err("Meta no permite que el mensaje empiece o termine con una variable: añade texto antes y después");
+  const body = { type: "BODY", text: cuerpo };
+  const unicas = [...new Set(vars)];
+  if (posicional) {
+    // Templates antiguos con {{1}}, {{2}}…: Meta exige que vayan seguidas desde el 1
+    const nums = unicas.map(Number).sort((x, y) => x - y);
+    if (nums.some((n, i) => n !== i + 1)) err("Las variables numeradas deben ir seguidas: {{1}}, {{2}}, {{3}}…");
+    body.example = { body_text: [nums.map((n) => "ejemplo " + n)] };
+  } else if (unicas.length) body.example = { body_text_named_params: unicas.map((v) => ({ param_name: v, example: EJEMPLOS_VAR[v] || "ejemplo" })) };
+  comps.push(body);
+
+  const pie = String(d.pie || "").trim();
+  if (pie) {
+    if (pie.length > 60) err("El pie admite como máximo 60 caracteres");
+    if (nombresVars(pie).length) err("El pie no puede llevar variables");
+    comps.push({ type: "FOOTER", text: pie });
+  }
+
+  const botones = [];
+  let nUrl = 0, nTel = 0;
+  for (const b of Array.isArray(d.botones) ? d.botones : []) {
+    const texto = String(b.texto || "").trim();
+    if (!texto) err("Hay un botón sin texto");
+    if (texto.length > 25) err(`El botón "${texto}" supera los 25 caracteres`);
+    if (b.tipo === "respuesta") botones.push({ type: "QUICK_REPLY", text: texto });
+    else if (b.tipo === "url") {
+      const url = String(b.url || "").trim();
+      if (!/^https?:\/\/\S+$/i.test(url) || url.includes("{{")) err(`El botón "${texto}" necesita un enlace válido (https://…)`);
+      if (++nUrl > 2) err("Máximo 2 botones de enlace");
+      botones.push({ type: "URL", text: texto, url });
+    } else if (b.tipo === "telefono") {
+      const tel = soloDigitos(b.telefono);
+      if (tel.length < 8) err(`El botón "${texto}" necesita un teléfono con prefijo del país`);
+      if (++nTel > 1) err("Máximo 1 botón de llamada");
+      botones.push({ type: "PHONE_NUMBER", text: texto, phone_number: "+" + tel });
+    }
+  }
+  if (botones.length > 10) err("Máximo 10 botones");
+  if (botones.length) comps.push({ type: "BUTTONS", buttons: botones });
+  return { comps, nombrados: unicas.length > 0 && !posicional };
+}
+
+router.get("/templates", async (req, res) => {
+  try {
+    await ensureTablas();
+    const cons = await db.all(`SELECT id, waba_id, numero, nombre, token_cifrado FROM wa_conexiones WHERE user_id = ? ORDER BY id`, [req.user.id]);
+    const out = [], errores = [];
+    for (const c of cons) {
+      try {
+        let ruta = `${c.waba_id}/message_templates?fields=id,name,language,status,category,components,rejected_reason,parameter_format&limit=100`;
+        for (let pag = 0; ruta && pag < 10; pag++) {
+          const r = await graph("GET", ruta, descifrar(c.token_cifrado));
+          for (const t of r.data || []) out.push({ ...t, conexion_id: c.id, numero: c.numero });
+          const sig = r.paging && r.paging.next;
+          ruta = sig ? sig.slice(sig.indexOf(`${c.waba_id}/`)) : null;
+        }
+      } catch (e) { errores.push(`${c.numero}: ${e.message}`); }
+    }
+    res.json({ templates: out, conexiones: cons.map((c) => ({ id: c.id, numero: c.numero, nombre: c.nombre })), errores });
+  } catch (e) { res.status(500).json({ error: "Error cargando los templates" }); }
+});
+
+router.post("/templates", async (req, res) => {
+  try {
+    await ensureTablas();
+    const d = req.body || {};
+    const con = await conexionDe(req.user.id, d.conexion_id);
+    const token = descifrar(con.token_cifrado);
+    const nombre = String(d.nombre || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+    if (!nombre) return res.status(400).json({ error: "Ponle un nombre al template" });
+    if (nombre.length > 512) return res.status(400).json({ error: "El nombre es demasiado largo" });
+    const categoria = ["MARKETING", "UTILITY"].includes(d.categoria) ? d.categoria : "MARKETING";
+    const idioma = String(d.idioma || "es").replace(/[^A-Za-z_]/g, "") || "es";
+    const { comps, nombrados } = await componentesDesde(req.user.id, token, d, null);
+    const cuerpo = { name: nombre, language: idioma, category: categoria, components: comps };
+    if (nombrados) cuerpo.parameter_format = "NAMED";
+    const r = await graph("POST", `${con.waba_id}/message_templates`, token, cuerpo);
+    res.json({ ok: true, id: r.id, estado: r.status, nombre });
+  } catch (e) {
+    console.error("[whatbot] crear template:", e.message);
+    res.status(e.status || 400).json({ error: e.message });
+  }
+});
+
+// Editar: Meta solo deja cambiar el contenido (no el nombre ni el idioma) y limita las ediciones de los aprobados
+router.put("/templates/:tid", async (req, res) => {
+  try {
+    await ensureTablas();
+    const d = req.body || {};
+    const con = await conexionDe(req.user.id, d.conexion_id);
+    const token = descifrar(con.token_cifrado);
+    const tid = soloDigitos(req.params.tid);
+    const original = await graph("GET", `${tid}?fields=id,name,status,category,components`, token);
+    const { comps, nombrados } = await componentesDesde(req.user.id, token, d, original);
+    const cuerpo = { components: comps };
+    if (nombrados) cuerpo.parameter_format = "NAMED";
+    if (["MARKETING", "UTILITY"].includes(d.categoria) && d.categoria !== original.category) cuerpo.category = d.categoria;
+    await graph("POST", tid, token, cuerpo);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error("[whatbot] editar template:", e.message);
+    res.status(e.status || 400).json({ error: e.message });
+  }
+});
+
+router.delete("/templates/:tid", async (req, res) => {
+  try {
+    await ensureTablas();
+    const con = await conexionDe(req.user.id, req.query.conexion_id);
+    const nombre = String(req.query.nombre || "").replace(/[^a-z0-9_]/g, "");
+    if (!nombre) return res.status(400).json({ error: "Falta el nombre del template" });
+    await graph("DELETE", `${con.waba_id}/message_templates?name=${nombre}&hsm_id=${soloDigitos(req.params.tid)}`, descifrar(con.token_cifrado));
+    res.json({ ok: true });
+  } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+});
+
 async function mediaPublica(req, res) {
   try {
     await ensureTablas();
@@ -633,4 +815,4 @@ async function mediaPublica(req, res) {
   } catch (e) { res.sendStatus(500); }
 }
 
-module.exports = { mediaPublica, buscarRespuesta, router, webhookVerificar, webhookRecibir, ensureTablas, procesarCambio, VERIFY_TOKEN };
+module.exports = { componentesDesde, mediaPublica, buscarRespuesta, router, webhookVerificar, webhookRecibir, ensureTablas, procesarCambio, VERIFY_TOKEN };
