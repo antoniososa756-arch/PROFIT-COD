@@ -872,7 +872,7 @@
     { id: "respuestas", icono: "💬", titulo: "Respuestas automáticas", desc: "Lo que contesta el bot cuando el cliente pulsa uno de los botones de tus templates (por ejemplo, PEDIDO CORRECTO).",
       vacio: "Aún no tienes respuestas automáticas.", boton: "+ Nueva respuesta automática" },
     { id: "templates-auto", icono: "📨", titulo: "Templates automáticos", desc: "Plantillas que se envían solas según la condición que elijas: creación del pedido, número de seguimiento asignado…",
-      vacio: "Aún no tienes templates automáticos.", boton: "+ Nuevo template automático" },
+      boton: "+ Crear template", sync: true },
     { id: "templates-resp", icono: "🗂️", titulo: "Templates respuestas", desc: "Plantillas aprobadas por Meta para escribir a un cliente cuando han pasado más de 24 h desde su último mensaje.",
       vacio: "Aún no tienes templates de respuesta.", ayuda: "<b>Regla de las 24 horas de Meta:</b> cuando pasan más de 24 h desde el último mensaje del cliente, WhatsApp solo deja escribirle con <b>templates aprobados</b>. Úsalos para retomar la conversación con tu cliente pasado ese plazo; en cuanto te conteste, vuelves a poder escribirle libremente durante otras 24 h.", boton: "+ Nuevo template de respuesta" },
     { id: "webhook", icono: "🔗", titulo: "Webhook de Shopify", desc: "Sincroniza el chat con tu tienda Shopify: los pedidos que entran lanzan el flujo de mensajes.",
@@ -1072,20 +1072,25 @@
             ${PESTANAS.map((x) => `<button class="wba-tab ${x.id === actual ? "activo" : ""}" data-tab="${x.id}"><i>${x.icono}</i><span><b>${x.titulo}</b><small>${x.desc}</small></span></button>`).join("")}
           </div>
           <div class="wba-panel">
-            <div class="wba-cab"><h3>${p.icono} ${p.titulo}</h3><button class="wba-nuevo" id="wba-nuevo">${p.boton}</button></div>
-            ${p.id === "respuestas" ? '<div id="wbr-cont"></div>' : `${p.ayuda ? `<div style="margin:16px 20px 0;padding:12px 14px;border-radius:10px;background:#f0f9ff;border:1px solid #bae6fd;color:#0c4a6e;font-size:13px;line-height:1.55">ℹ️ ${p.ayuda}</div>` : ""}<div class="wba-vacio"><div>${p.icono}</div><b style="color:inherit">${p.vacio}</b><span>${p.desc}</span><span style="color:#0ea5e9;font-weight:600;font-size:12.5px">En construcción · solo visible para el administrador</span></div>`}
+            <div class="wba-cab"><h3>${p.icono} ${p.titulo}</h3><span style="display:flex;gap:10px">${p.sync ? '<button class="wba-nuevo" id="wba-sync" style="background:#fff;color:#1f2937;border:1px solid #d1d5db">↻ Sincronizar con Meta</button>' : ""}<button class="wba-nuevo" id="wba-nuevo">${p.boton}</button></span></div>
+            ${p.id === "respuestas" ? '<div id="wbr-cont"></div>' : p.id === "templates-auto" ? '<div id="wbt-cont"></div>' : `${p.ayuda ? `<div style="margin:16px 20px 0;padding:12px 14px;border-radius:10px;background:#f0f9ff;border:1px solid #bae6fd;color:#0c4a6e;font-size:13px;line-height:1.55">ℹ️ ${p.ayuda}</div>` : ""}<div class="wba-vacio"><div>${p.icono}</div><b style="color:inherit">${p.vacio}</b><span>${p.desc}</span><span style="color:#0ea5e9;font-weight:600;font-size:12.5px">En construcción · solo visible para el administrador</span></div>`}
           </div>
         </div>`;
       const cont = box.querySelector("#wbr-cont");
       if (cont) pintarRespuestas(cont);
+      const tc = box.querySelector("#wbt-cont");
+      plantillas = tc && window.wbTemplatesEn ? window.wbTemplatesEn(tc) : null;
     };
+    let plantillas = null;
     pintar();
 
     box.onclick = (e) => {
       const t = e.target.closest("[data-tab]");
       if (t) { actual = t.dataset.tab; localStorage.setItem("wbAutTab", actual); pintar(); return; }
       const cont = box.querySelector("#wbr-cont");
+      if (plantillas && e.target.closest("#wba-sync")) return plantillas.sincronizar();
       if (e.target.closest("#wba-nuevo")) {
+        if (plantillas) return plantillas.nuevo();
         if (cont) return editorRespuesta(null, () => pintarRespuestas(cont));
         if (typeof showToast === "function") showToast("Próximamente", "Esta función estará disponible pronto", "#0ea5e9");
         return;
@@ -1138,10 +1143,6 @@
     const s = document.createElement("style");
     s.id = "wbt-css";
     s.textContent = `
-      .wbt{border:1px solid var(--border);border-radius:14px;background:#fff;min-height:380px}
-      body.dark .wbt{background:var(--card)}
-      .wbt-cab{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px;border-bottom:1px solid var(--border);flex-wrap:wrap}
-      .wbt-cab h3{margin:0;font-size:18px;font-weight:800}.wbt-cab p{margin:3px 0 0;font-size:13px;color:#6b7280}
       .wbt-b{height:38px;padding:0 15px;border-radius:10px;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;border:1px solid #d1d5db;background:#fff;color:#1f2937}
       .wbt-b:hover{border-color:#7dd3fc;background:#f0f9ff}
       .wbt-b.azul{border:none;background:#0ea5e9;color:#fff}.wbt-b.azul:hover{background:#0284c7}
@@ -1371,10 +1372,10 @@
     });
   }
 
-  window.wbRenderTemplates = function (box) {
+  // Lista de templates dentro de Automatizaciones > Templates automaticos.
+  // Devuelve las acciones de los botones de la cabecera de esa pestaña.
+  window.wbTemplatesEn = function (box) {
     estilos();
-    box.className = "card";
-    box.style.padding = "0"; box.style.border = "none"; box.style.background = "transparent";
     let datos = { templates: [], conexiones: [], errores: [] }, q = "", cargando = true, error = "";
     const visibles = () => datos.templates.filter((t) => !q || (t.name + " " + JSON.stringify(t.components || "")).toLowerCase().includes(q.toLowerCase()));
 
@@ -1409,8 +1410,6 @@
     };
     const pintar = () => {
       box.innerHTML = `<div class="wbt">
-        <div class="wbt-cab"><div><h3>📄 Templates de WhatsApp</h3><p>Crea y gestiona tus plantillas. Se sincronizan con Meta, que las revisa antes de poder usarlas.</p></div>
-          <div style="display:flex;gap:10px"><button class="wbt-b" id="wbt-sync">↻ Sincronizar con Meta</button><button class="wbt-b azul" id="wbt-nuevo">+ Crear template</button></div></div>
         ${datos.errores?.length ? `<div style="margin:14px 22px 0;padding:10px 14px;border-radius:10px;background:#fee2e2;color:#991b1b;font-size:13px">⚠️ ${datos.errores.map(esc).join("<br>")}</div>` : ""}
         <div style="padding:16px 22px 8px"><input id="wbt-buscar" class="wbt-in" style="max-width:340px" placeholder="Buscar template…" value="${esc(q)}"></div>
         <div id="wbt-tabla">${tabla()}</div></div>`;
@@ -1422,12 +1421,7 @@
     };
     cargar();
 
-    box.onclick = async (e) => {
-      if (e.target.closest("#wbt-sync")) return cargar();
-      if (e.target.closest("#wbt-nuevo")) {
-        if (!datos.conexiones.length) return aviso("Sin número", "Primero conecta tu número en Integraciones.", true);
-        return editor(null, "nuevo", datos.conexiones, cargar);
-      }
+    box.addEventListener("click", async (e) => {
       const b = e.target.closest("[data-ver],[data-editar],[data-duplicar],[data-borrar]");
       if (!b) return;
       const t = visibles()[Number(b.dataset.ver ?? b.dataset.editar ?? b.dataset.duplicar ?? b.dataset.borrar)];
@@ -1439,11 +1433,15 @@
         try { await api(`/templates/${t.id}?conexion_id=${t.conexion_id}&nombre=${encodeURIComponent(t.name)}`, { method: "DELETE" }); aviso("Eliminado", "Template eliminado en Meta."); cargar(); }
         catch (er) { aviso("No se pudo eliminar", er.message, true); }
       }
-    };
-    box.oninput = (e) => {
+    });
+    box.addEventListener("input", (e) => {
       if (e.target.id !== "wbt-buscar") return;
       q = e.target.value;
       const tb = box.querySelector("#wbt-tabla"); if (tb) tb.innerHTML = tabla();
+    });
+    return {
+      sincronizar: cargar,
+      nuevo: () => datos.conexiones.length ? editor(null, "nuevo", datos.conexiones, cargar) : aviso("Sin número", "Primero conecta tu número en Integraciones.", true),
     };
   };
 })();

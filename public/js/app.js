@@ -1143,9 +1143,6 @@ function loadApp(section) {
         <div class="menu-item" data-wb="integraciones">
           ${icons["tiendas"] || ""}Integraciones
         </div>
-        <div class="menu-item" data-wb="templates">
-          <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>Templates
-        </div>
         <div class="menu-item" data-wb="automatizaciones">
           <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Automatizaciones
         </div>
@@ -2841,7 +2838,6 @@ function cambiarApp(app) {
 const WB_SECCIONES = {
   chat:          { titulo: "Chat",                sub: "Conversaciones de WhatsApp con tus clientes", icono: "💬", texto: "Aquí verás y responderás los chats de WhatsApp." },
   integraciones: { titulo: "Integraciones",       sub: "Conecta tu número de WhatsApp Business",       icono: "🔌", texto: "Aquí conectarás tu número de WhatsApp Business (Meta)." },
-  templates:     { titulo: "Templates",           sub: "Plantillas de WhatsApp aprobadas por Meta",    icono: "📄", texto: "Aquí crearás y gestionarás tus templates de WhatsApp." },
   automatizaciones: { titulo: "Automatizaciones", sub: "Mensajes automáticos según el estado del pedido", icono: "⚡", texto: "Aquí crearás los mensajes automáticos: confirmación del pedido, aviso de envío, en reparto, incidencias…" },
   plan:          { titulo: "Plan de facturación", sub: "Tu plan de WhatBot",                          icono: "💳", texto: "Aquí irán los planes y la facturación de WhatBot." },
 };
@@ -2866,7 +2862,7 @@ function abrirWhatbot(sec) {
   if (s) s.textContent = info.sub;
   if (c) c.textContent = info.titulo;
   const box = document.getElementById("cardBox");
-  const RENDER_WB = { chat: window.wbRenderChat, integraciones: window.wbRenderIntegraciones, automatizaciones: window.wbRenderAutomatizaciones, templates: window.wbRenderTemplates };
+  const RENDER_WB = { chat: window.wbRenderChat, integraciones: window.wbRenderIntegraciones, automatizaciones: window.wbRenderAutomatizaciones };
   if (box && typeof RENDER_WB[sec] === "function") {
     uiEntrada(box);
     limpiarCajaWhatbot(box);
