@@ -915,7 +915,7 @@ async function enviarTemplate(con, ct, nombre, idioma, valores, { por, botones, 
   let texto = B ? B.text || "" : "";
   const vars = [...new Set(nombresVars(texto))];
   if (vars.length) {
-    const val = (v) => String(valores[v] ?? "").trim() || relleno || "";
+    const val = (v) => String(valores[v] ?? "").replace(/[\r\n\t]+/g, " ").replace(/ {4,}/g, "   ").trim() || relleno || "";
     const falta = vars.filter((v) => !val(v));
     if (falta.length) throw err("Rellena: " + falta.map((v) => "{{" + v + "}}").join(", "));
     const posicional = vars.every((v) => /^\d+$/.test(v));
@@ -1010,7 +1010,7 @@ const PREFIJOS = { ES: "34", PT: "351", IT: "39", FR: "33", DE: "49", GB: "44", 
   UY: "598", PY: "595", BO: "591", CR: "506", PA: "507", GT: "502", HN: "504", SV: "503", NI: "505", MA: "212" };
 const TELEFONOS_PEDIDO = ["shipping_address>phone", "billing_address>phone", "customer>phone", "phone", "customer>default_address>phone"];
 const OPERADORES = ["igual", "distinto", "contiene", "no_contiene", "empieza", "vacio", "no_vacio", "mayor", "menor"];
-const FORMATEADORES = ["", "productos", "mayusculas", "minusculas", "capitalizar", "primera_palabra", "decimal_coma", "fecha"];
+const FORMATEADORES = ["", "lista", "productos", "mayusculas", "minusculas", "capitalizar", "primera_palabra", "decimal_coma", "fecha"];
 
 // "billing_address>phone", "line_items>0>name" o "line_items>*>name" (todos, separados por comas)
 function leerRuta(obj, ruta) {
@@ -1029,10 +1029,14 @@ function leerRuta(obj, ruta) {
   return varios ? actuales.filter((v) => v != null && v !== "") : actuales[0];
 }
 
-function aTexto(v, formato) {
+// lista = "concat-list-items": junta un dato (campo) de cada elemento de la lista con un separador
+function aTexto(v, formato, { campo, sep } = {}) {
   if (v == null) return "";
   let s;
-  if (formato === "productos" && Array.isArray(v)) s = v.map((x) => (x && typeof x === "object" ? `${x.title || x.name || ""}${x.variant_title ? " (" + x.variant_title + ")" : ""} x${x.quantity || 1}` : String(x))).join(", ");
+  if (formato === "lista" && Array.isArray(v)) {
+    const k = campo || "name";
+    s = v.map((x) => (x && typeof x === "object" ? x[k] ?? (k === "name" ? x.title : undefined) : x)).filter((x) => x != null && x !== "" && typeof x !== "object").join(sep || ", ");
+  } else if (formato === "productos" && Array.isArray(v)) s = v.map((x) => (x && typeof x === "object" ? `${x.title || x.name || ""}${x.variant_title ? " (" + x.variant_title + ")" : ""} x${x.quantity || 1}` : String(x))).join(", ");
   else if (Array.isArray(v)) s = v.map((x) => (x && typeof x === "object" ? x.name || x.title || "" : String(x))).filter(Boolean).join(", ");
   else if (typeof v === "object") s = "";
   else s = String(v);
@@ -1096,13 +1100,14 @@ function cumpleReglas(p, reglas) {
 
 function valoresFlujo(p, cfg) {
   const valores = {};
-  for (const [v, m] of Object.entries(cfg.vars || {})) valores[v] = m.ruta ? aTexto(leerRuta(p, m.ruta), m.formato) : String(m.fijo || "").trim();
+  for (const [v, m] of Object.entries(cfg.vars || {})) valores[v] = m.ruta ? aTexto(leerRuta(p, m.ruta), m.formato, m) : String(m.fijo || "").trim();
   return valores;
 }
 
 function limpiarConfig(c) {
   c = c && typeof c === "object" ? c : {};
-  const mapa = (m) => ({ ruta: String(m?.ruta || "").slice(0, 300), formato: FORMATEADORES.includes(m?.formato) ? m.formato : "", fijo: String(m?.fijo || "").slice(0, 1000) });
+  const mapa = (m) => ({ ruta: String(m?.ruta || "").slice(0, 300), formato: FORMATEADORES.includes(m?.formato) ? m.formato : "", fijo: String(m?.fijo || "").slice(0, 1000),
+    campo: String(m?.campo || "").replace(/[^\w]/g, "").slice(0, 60), sep: String(m?.sep ?? "").replace(/[\r\n\t]/g, " ").slice(0, 5) });
   const vars = {};
   for (const [k, m] of Object.entries(c.vars || {}).slice(0, 30)) vars[String(k).slice(0, 60)] = mapa(m);
   const botones = {};
@@ -1122,7 +1127,7 @@ async function enviarDesdeFlujo(f, p, tel) {
   if (!con) throw new Error("El número de WhatsApp del flujo ya no está conectado");
   if (!f.template) throw new Error("El flujo no tiene template");
   const nc = cfg.nombre_contacto.ruta ? cfg.nombre_contacto : { ruta: "billing_address>name" };
-  const cid = await contactoDe(con, tel, aTexto(leerRuta(p, nc.ruta), nc.formato) || null);
+  const cid = await contactoDe(con, tel, aTexto(leerRuta(p, nc.ruta), nc.formato, nc) || null);
   return enviarTemplate(con, { id: cid, wa_id: tel }, f.template, f.idioma, valoresFlujo(p, cfg), { por: "⚡ " + f.nombre, botones: cfg.botones, relleno: "-" });
 }
 
@@ -1346,7 +1351,7 @@ router.post("/flujos/:id/vista", async (req, res) => {
     if (!p) return res.json({ hay: false });
     const cfg = limpiarConfig(req.body && req.body.config);
     const nc = cfg.nombre_contacto.ruta ? cfg.nombre_contacto : { ruta: "billing_address>name" };
-    res.json({ hay: true, valores: valoresFlujo(p, cfg), telefono: telefonoFlujo(p, cfg), nombre: aTexto(leerRuta(p, nc.ruta), nc.formato),
+    res.json({ hay: true, valores: valoresFlujo(p, cfg), telefono: telefonoFlujo(p, cfg), nombre: aTexto(leerRuta(p, nc.ruta), nc.formato, nc),
       cumple: cumpleReglas(p, cfg.reglas), reglas: cfg.reglas.lista.map((r) => (r.ruta ? cumpleRegla(p, r) : null)) });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });

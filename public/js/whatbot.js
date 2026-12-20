@@ -1664,35 +1664,13 @@
   const aviso = (t, m, err) => (typeof showToast === "function" ? showToast(t, m, err ? "#dc2626" : "#22c55e") : alert(m));
   const copiar = (txt) => (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => aviso("Copiado", "Enlace copiado al portapapeles.")).catch(() => prompt("Copia el enlace:", txt));
 
-  const FORMATOS = [["", "Sin formato"], ["productos", "Productos (nombre x cantidad)"], ["capitalizar", "Capitalizar (Juan Pérez)"], ["mayusculas", "MAYÚSCULAS"],
+  const FORMATOS = [["", "Sin formato"], ["lista", "Unir lista (concat-list-items)"], ["productos", "Productos (nombre x cantidad)"], ["capitalizar", "Capitalizar (Juan Pérez)"], ["mayusculas", "MAYÚSCULAS"],
     ["minusculas", "minúsculas"], ["primera_palabra", "Solo la primera palabra"], ["decimal_coma", "Decimal con coma (23,97)"], ["fecha", "Fecha (dd/mm/aaaa)"]];
+  const SEPARADORES = [[", ", "Coma  ( , )"], [" - ", "Guion  ( - )"], [" / ", "Barra  ( / )"], [" | ", "Barra vertical  ( | )"], [" · ", "Punto  ( · )"], [" + ", "Más  ( + )"], [" ", "Espacio"]];
+  const DATOS_ITEM = { name: "Nombre completo (name)", title: "Nombre del producto (title)", variant_title: "Variante (variant_title)", quantity: "Cantidad (quantity)",
+    price: "Precio (price)", sku: "SKU (sku)", vendor: "Proveedor (vendor)" };
   const OPS = [["igual", "Igual (=)"], ["distinto", "Distinto (≠)"], ["contiene", "Contiene"], ["no_contiene", "No contiene"], ["empieza", "Empieza por"],
     ["vacio", "Está vacío"], ["no_vacio", "No está vacío"], ["mayor", "Mayor que"], ["menor", "Menor que"]];
-  const SUGERIDOS = [["billing_address>phone", "Teléfono (facturación)"], ["shipping_address>phone", "Teléfono (envío)"], ["billing_address>first_name", "Nombre"],
-    ["billing_address>name", "Nombre completo"], ["name", "Nº de pedido (#1001)"], ["total_price", "Total"], ["line_items", "Productos (lista)"],
-    ["shipping_address>address1", "Dirección"], ["shipping_address>address2", "Dirección 2 (piso, puerta)"], ["shipping_address>city", "Ciudad"],
-    ["shipping_address>zip", "Código postal"], ["shipping_address>province", "Provincia"], ["payment_gateway_names>0", "Método de pago"], ["tags", "Etiquetas del pedido"],
-    ["fulfillments>0>tracking_number", "Nº de seguimiento"], ["fulfillments>0>tracking_url", "Enlace de seguimiento"], ["note", "Nota del pedido"], ["email", "Email"]];
-  const ETIQUETA = Object.fromEntries(SUGERIDOS);
-  // Campo de Shopify que encaja con el nombre de cada variable del template
-  const PISTAS = [[/product|articulo/, "line_items", "productos"], [/direccion2|address2|piso/, "shipping_address>address2"], [/direcc|address|calle/, "shipping_address>address1"],
-    [/telef|phone|movil/, "shipping_address>phone"], [/seguim|tracking/, "fulfillments>0>tracking_number"], [/ciudad|city|localidad/, "shipping_address>city"],
-    [/^cp|zip|postal/, "shipping_address>zip"], [/provincia|province/, "shipping_address>province"], [/total|precio|price|importe/, "total_price", "decimal_coma"],
-    [/pedido|order/, "name"], [/nombre|name|cliente/, "billing_address>first_name", "capitalizar"]];
-  const sugerir = (v) => {
-    const n = String(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    const p = PISTAS.find((x) => x[0].test(n));
-    return { ruta: p ? p[1] : "", formato: p && p[2] ? p[2] : "", fijo: "" };
-  };
-  const EJEMPLO_PEDIDO = { id: 5001234567890, name: "#1001", email: "cliente@ejemplo.com", created_at: "2026-12-19T10:30:00+01:00", currency: "EUR", total_price: "49.90",
-    subtotal_price: "44.90", total_shipping_price_set: { shop_money: { amount: "5.00" } }, payment_gateway_names: ["Cash on Delivery (COD)"], financial_status: "pending",
-    tags: "COD", note: "", phone: null,
-    customer: { first_name: "María", last_name: "García", phone: "+34600000000", email: "cliente@ejemplo.com" },
-    billing_address: { first_name: "María", last_name: "García", name: "María García", address1: "Calle Mayor 1", address2: "2º B", city: "Madrid", zip: "28001", province: "Madrid", country: "Spain", country_code: "ES", phone: "+34600000000" },
-    shipping_address: { first_name: "María", last_name: "García", name: "María García", address1: "Calle Mayor 1", address2: "2º B", city: "Madrid", zip: "28001", province: "Madrid", country: "Spain", country_code: "ES", phone: "+34600000000" },
-    line_items: [{ title: "Camiseta azul", variant_title: "M", quantity: 1, price: "24.95", sku: "CAM-AZ-M" }, { title: "Gorra", variant_title: "", quantity: 1, price: "19.95", sku: "GOR-1" }],
-    fulfillments: [] };
-
   // Todos los campos del pedido: [ruta, valor]. En listas de objetos añade "lista>*>campo" (todos juntos)
   function aplanar(o, pre = "", out = []) {
     if (out.length > 900) return out;
@@ -1707,6 +1685,7 @@
     } else if (pre) out.push([pre, o == null ? "" : String(o)]);
     return out;
   }
+  const leer = (o, ruta) => String(ruta || "").split(">").filter(Boolean).reduce((a, k) => (a == null ? a : a[k]), o);
   const corto = (v) => { const s = String(v ?? ""); return s.length > 38 ? s.slice(0, 36) + "…" : s; };
 
   function estilos() {
@@ -1740,6 +1719,19 @@
       .wbf-help ol{margin:6px 0 0;padding-left:20px}
       .wbf-radio{display:flex;flex-direction:column;gap:6px}.wbf-radio label{flex-direction:row!important;align-items:center;gap:8px!important;font-weight:600}
       .wbf-pie{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 22px;border-top:1px solid #e5e7eb;flex-wrap:wrap}
+      .wbf-dd{position:relative;min-width:0}
+      .wbf-dd::after{content:"▾";position:absolute;right:12px;top:11px;color:#6b7280;pointer-events:none;font-size:13px}
+      .wbf-ddb{text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:30px!important;color:#111827}
+      .wbf-ddb.vacio{color:#9ca3af}
+      .wbf-ddp{position:absolute;left:0;right:0;min-width:300px;top:44px;z-index:30;background:#fff;border:1px solid #d1d5db;border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.18);padding:8px}
+      .wbf-ddl{max-height:290px;overflow:auto;margin-top:6px}
+      .wbf-ddl [data-ddv]{padding:7px 10px;border-radius:7px;cursor:pointer;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .wbf-ddl [data-ddv]:hover,.wbf-ddl [data-ddv].act{background:#e0f2fe}
+      .wbf-ddl [data-ddv].sel{background:#0ea5e9;color:#fff}
+      .wbf-ddg{font-size:11px;font-weight:800;color:#6b7280;padding:8px 10px 4px;text-transform:uppercase;letter-spacing:.3px}
+      .wbf-lista{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:10px}
+      .wbf-lista label{font-size:12px;color:#4b5563}
+      .wbf-def{grid-column:1/-1;font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px;overflow-x:auto;white-space:nowrap}
       .wbf-dato{font-size:12.5px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #e5e7eb;line-height:1.6}
     `;
     document.head.appendChild(s);
@@ -1784,35 +1776,78 @@
     } catch (er) { ov.remove(); return aviso("Error", er.message, true); }
     const cfg = f.config;
     for (const m of [cfg.telefono, cfg.nombre_contacto, ...Object.values(cfg.vars)]) m._fijo = !m.ruta && !!m.fijo;
-    if (!cfg.telefono.ruta) cfg.telefono.ruta = "billing_address>phone";
-    if (!cfg.nombre_contacto.ruta && !cfg.nombre_contacto._fijo) cfg.nombre_contacto.ruta = "billing_address>name";
     let muestra = f.muestra, vista = null, origen = "real", esperando = null, guardado = !nuevo;
 
     const aprobados = () => datos.templates.filter((t) => t.conexion_id === f.conexion_id && t.status === "APPROVED");
     const tpl = () => aprobados().find((t) => t.name === f.template && t.language === f.idioma);
     const varsDe = (t) => { const B = (t?.components || []).find((x) => x.type === "BODY"); return [...new Set([...String(B?.text || "").matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)].map((m) => m[1]))]; };
     const botonesDe = (t) => ((t?.components || []).find((x) => x.type === "BUTTONS")?.buttons || []).map((b, i) => ({ ...b, i })).filter((b) => b.type === "QUICK_REPLY");
-    const completarVars = () => { for (const v of varsDe(tpl())) if (!cfg.vars[v]) cfg.vars[v] = sugerir(v); };
+    const VACIO = () => ({ ruta: "", formato: "", fijo: "" });
+    const completarVars = () => { for (const v of varsDe(tpl())) if (!cfg.vars[v]) cfg.vars[v] = VACIO(); };
     completarVars();
 
-    const campos = () => (muestra ? aplanar(muestra) : SUGERIDOS.map(([r]) => [r, null]));
-    const opciones = (m, conFijo = true) => {
-      const lista = campos(), rutas = new Set(lista.map((x) => x[0]));
-      const txt = ([r, v]) => (ETIQUETA[r] ? ETIQUETA[r] + " · " : "") + r + (v != null && v !== "" ? " : " + corto(v) : "");
-      const op = (x) => `<option value="${esc(x[0])}" ${!m._fijo && m.ruta === x[0] ? "selected" : ""}>${esc(txt(x))}</option>`;
-      const rec = muestra ? lista.filter((x) => ETIQUETA[x[0]]) : [];
-      return `<option value="">— Elige un campo del pedido —</option>
-        ${conFijo ? `<option value="__fijo" ${m._fijo ? "selected" : ""}>✍️ Texto fijo (escribirlo yo)</option>` : ""}
-        ${m.ruta && !m._fijo && !rutas.has(m.ruta) ? `<option value="${esc(m.ruta)}" selected>${esc(m.ruta)}</option>` : ""}
-        ${rec.length ? `<optgroup label="Recomendados">${rec.map(op).join("")}</optgroup><optgroup label="Todos los campos del pedido">${lista.filter((x) => !ETIQUETA[x[0]]).map(op).join("")}</optgroup>` : lista.map(op).join("")}`;
+    const campos = () => (muestra ? aplanar(muestra) : []);
+    const txtCampo = ([r, v]) => r + (v != null && v !== "" ? " : " + corto(v) : "");
+    // Opciones del desplegable: [valor, texto, grupo]
+    const opcionesDe = (conFijo) => {
+      const lista = campos(), out = [];
+      if (conFijo) out.push(["__fijo", "✍️ Texto fijo (escribirlo yo)", ""]);
+      lista.forEach((x) => out.push([x[0], txtCampo(x), conFijo ? "Datos del webhook" : ""]));
+      return out;
     };
+    const dd = (id, m, conFijo) => {
+      const op = m._fijo ? ["__fijo", "✍️ Texto fijo"] : opcionesDe(false).find((o) => o[0] === m.ruta);
+      const t = op ? op[1] : m.ruta || "Elige un campo…";
+      return `<div class="wbf-dd" data-dd="${esc(id)}" data-confijo="${conFijo ? 1 : ""}"><button type="button" class="wbt-in wbf-ddb ${m._fijo || m.ruta ? "" : "vacio"}" title="${esc(t)}">${esc(t)}</button></div>`;
+    };
+    const valorDd = (id) => { const [k, x] = [id.slice(0, 2), id.slice(2)]; return k === "r:" ? cfg.reglas.lista[Number(x)] : mapaDe(x); };
+    const abrirDd = (w) => {
+      ov.querySelectorAll(".wbf-ddp").forEach((p) => p.remove());
+      const m = valorDd(w.dataset.dd), ops = opcionesDe(!!w.dataset.confijo);
+      const p = document.createElement("div");
+      p.className = "wbf-ddp";
+      p.innerHTML = '<input class="wbt-in" placeholder="🔍 Buscar campo (ej.: phone, total, name)…"><div class="wbf-ddl"></div>';
+      w.appendChild(p);
+      const inp = p.querySelector("input"), l = p.querySelector(".wbf-ddl");
+      const pintarL = () => {
+        const q = inp.value.trim().toLowerCase();
+        let g = null, h = "";
+        const vis = ops.filter((o) => !q || o[1].toLowerCase().includes(q));
+        for (const o of vis) {
+          if (o[2] && o[2] !== g) { g = o[2]; h += `<div class="wbf-ddg">${esc(g)}</div>`; }
+          const sel = m._fijo ? o[0] === "__fijo" : o[0] === m.ruta;
+          h += `<div data-ddv="${esc(o[0])}" class="${sel ? "sel" : ""}" title="${esc(o[1])}">${esc(o[1])}</div>`;
+        }
+        if (q && !vis.length) h = `<div class="wbf-ddg" style="text-transform:none">Ningún campo contiene “${esc(q)}”</div>`;
+        l.innerHTML = h;
+        const a = l.querySelector("[data-ddv]"); if (a && q) a.classList.add("act");
+      };
+      pintarL();
+      inp.addEventListener("input", pintarL);
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") p.remove();
+        if (e.key === "Enter") { e.preventDefault(); const a = l.querySelector(".act") || l.querySelector("[data-ddv]"); if (a) elegirDd(w.dataset.dd, a.dataset.ddv); }
+      });
+      l.querySelector(".sel")?.scrollIntoView({ block: "center" });
+      inp.focus();
+    };
+    const datosItem = (m) => {
+      const v = muestra && m.ruta ? leer(muestra, m.ruta) : null;
+      const claves = Array.isArray(v) && v[0] && typeof v[0] === "object" ? Object.keys(v[0]).filter((k) => v[0][k] == null || typeof v[0][k] !== "object") : Object.keys(DATOS_ITEM);
+      return claves.sort((a, b) => (DATOS_ITEM[a] ? 0 : 1) - (DATOS_ITEM[b] ? 0 : 1));
+    };
+    const definicion = (nombre, m) => `<span style="color:#16a34a;font-weight:700">${esc(nombre)}</span> = <span style="color:#ea580c;font-weight:700">concat-list-items</span>( <i>subject</i>: <span style="color:#2563eb">${esc(m.ruta || "?")}</span> , <i>glue</i>: <span style="color:#2563eb">"${esc(m.sep ?? ", ")}"</span> , <i>position</i>: <span style="color:#2563eb">${esc(m.campo || "name")}</span> )`;
     const mapaDe = (clave) => (clave === "telefono" ? cfg.telefono : clave === "nombre_contacto" ? cfg.nombre_contacto : cfg.vars[clave.slice(4)]);
     const fila = (clave, etiqueta, clase, conFijo = true, conFormato = true) => {
       const m = mapaDe(clave);
       return `<div class="wbf-fila" data-mapa="${esc(clave)}">
         <div class="wbf-et ${clase}">${etiqueta}</div>
-        <select class="wbt-in" data-campo>${opciones(m, conFijo)}</select>
+        ${dd("m:" + clave, m, conFijo)}
         ${m._fijo ? `<input class="wbt-in" data-fijo value="${esc(m.fijo)}" placeholder="Escribe el texto">` : conFormato ? `<select class="wbt-in" data-formato>${FORMATOS.map(([k, t]) => `<option value="${k}" ${m.formato === k ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : "<span></span>"}
+        ${!m._fijo && m.formato === "lista" ? `<div class="wbf-lista">
+          <label>Dato de cada elemento (position)<select class="wbt-in" data-lcampo>${datosItem(m).map((k) => `<option value="${esc(k)}" ${(m.campo || "name") === k ? "selected" : ""}>${esc(DATOS_ITEM[k] || k)}</option>`).join("")}</select></label>
+          <label>Separador (glue)<select class="wbt-in" data-lsep>${SEPARADORES.map(([k, t]) => `<option value="${esc(k)}" ${(m.sep ?? ", ") === k ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
+          <div class="wbf-def">${definicion(clave.startsWith("var:") ? clave.slice(4) : clave, m)}</div></div>` : ""}
         <div class="wbf-res" data-res="${esc(clave)}"></div></div>`;
     };
 
@@ -1841,17 +1876,16 @@
                 <li>Pulsa <b>Crear webhook</b>.</li>
                 <li>Evento: <b>Creación de pedido</b> (o el que quieras, por ejemplo <b>Preparación de pedido</b> para el número de seguimiento).</li>
                 <li>Formato: <b>JSON</b>. URL: pega el enlace de arriba. Versión: la más reciente.</li>
-                <li>Guarda. Para probar, haz un pedido de prueba y pulsa abajo <b>Esperar un pedido</b>.</li></ol></details>
-              <div class="wbf-tabs">${[["real", "⚡ Pedido real"], ["json", "{ } Pegar JSON"], ["ejemplo", "🧪 Pedido de ejemplo"]].map(([k, l]) => `<button data-origen="${k}" class="${origen === k ? "on" : ""}">${l}</button>`).join("")}</div>
-              ${origen === "real" ? `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="wbt-b" data-esperar>${esperando ? "⏹ Dejar de esperar" : "▶ Esperar un pedido"}</button>
-                <span style="font-size:12.5px;color:#6b7280">${esperando ? "⏳ Esperando… haz un pedido en tu tienda (o un pedido de prueba)." : "Haz un pedido en tu tienda y sus datos aparecerán aquí para asignarlos."}</span></div>`
-              : origen === "json" ? `<textarea class="wbt-in" id="wbf-json" style="min-height:120px;font-family:ui-monospace,Consolas,monospace;font-size:12px" placeholder='{ "name": "#1001", "billing_address": { "phone": "+34600000000" } }'></textarea><div><button class="wbt-b" data-usarjson>Usar este JSON</button></div>`
-              : `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="wbt-b" data-ejemplo>Usar el pedido de ejemplo</button><span style="font-size:12.5px;color:#6b7280">Un pedido típico de Shopify para ir asignando los campos. Luego captura uno real para comprobarlo.</span></div>`}
-              <div class="wbf-dato">${muestra ? `✅ Pedido de muestra: <b>${esc(muestra.name || muestra.id || "—")}</b>${f.muestra_at ? " · recibido el " + esc(new Date(f.muestra_at).toLocaleString("es-ES")) : ""}` : "Aún no hay ningún pedido de muestra. Mientras tanto puedes elegir los campos más usados de Shopify."}</div>
+                <li>Guarda. Luego pulsa abajo <b>Capturar respuesta del webhook</b> y haz un pedido de prueba.</li></ol></details>
+              <div class="wbf-tabs">${[["real", "⚡ Respuesta en tiempo real"], ["json", "{ } JSON propio"]].map(([k, l]) => `<button data-origen="${k}" class="${origen === k ? "on" : ""}">${l}</button>`).join("")}</div>
+              ${origen === "real" ? `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="wbt-b" data-esperar>${esperando ? "⏹ Dejar de esperar" : muestra ? "↻ Volver a capturar" : "✓ Capturar respuesta del webhook"}</button>
+                <span style="font-size:12.5px;color:#6b7280">${esperando ? "⏳ Esperando datos… haz ahora un pedido en tu tienda (o un pedido de prueba)." : "Pulsa capturar y haz un pedido en tu tienda: sus datos se cargarán aquí."}</span></div>`
+              : `<textarea class="wbt-in" id="wbf-json" style="min-height:120px;font-family:ui-monospace,Consolas,monospace;font-size:12px" placeholder='{ "name": "#1001", "billing_address": { "phone": "+34600000000" } }'></textarea><div><button class="wbt-b" data-usarjson>Usar este JSON</button></div>`}
+              <div class="wbf-dato">${muestra ? `✅ Pedido de muestra: <b>${esc(muestra.name || muestra.id || "—")}</b>${f.muestra_at ? " · recibido el " + esc(new Date(f.muestra_at).toLocaleString("es-ES")) : ""}` : "Aún no se han capturado datos."}</div>
             </div>
 
-            <div class="wbt-sec"><b>🧩 Asignar los datos del pedido</b><small>Elige de qué campo del pedido sale cada dato del template.</small>
-              <div>
+            <div class="wbt-sec"><b>🧩 Asignar los datos del webhook</b><small>Elige de qué campo de los datos capturados sale cada dato del template.</small>
+              ${!muestra ? '<div class="wbf-help">Primero captura la respuesta del webhook (o pega un JSON) para poder asignar los campos.</div>' : `<div>
                 ${fila("telefono", "📞 Teléfono *", "tel", false, false)}
                 ${vars.map((v) => fila("var:" + v, "# Variable: " + esc(v) + " *", "")).join("")}
                 ${!t ? '<div class="wbf-res" style="padding:8px 0">Elige un template para ver sus variables.</div>' : !vars.length ? '<div class="wbf-res" style="padding:8px 0">Este template no tiene variables.</div>' : ""}
@@ -1859,7 +1893,7 @@
                   <select class="wbt-in" data-boton="${b.i}" style="grid-column:1/-1"><option value="">Responder con la respuesta automática que se llame “${esc(b.text)}” (o con esa palabra clave)</option>
                   ${respuestas.map((r) => `<option value="${r.id}" ${Number(cfg.botones[b.i]) === r.id ? "selected" : ""}>Respuesta automática: ${esc(r.titulo)}</option>`).join("")}</select></div>`).join("")}
                 ${fila("nombre_contacto", "👤 Nombre del contacto en el chat", "con")}
-              </div>
+              </div>`}
               <label style="flex-direction:row;align-items:center;gap:8px;font-weight:500;font-size:12.5px;color:#6b7280">Si el teléfono no trae prefijo, se usa el del país del pedido; si no hay país: +<input class="wbt-in" id="wbf-prefijo" value="${esc(cfg.prefijo)}" style="width:70px;height:32px" maxlength="4"></label>
             </div>
 
@@ -1868,10 +1902,10 @@
               <small>0 = se envía al momento.</small>
             </div>
 
-            <div class="wbt-sec"><div style="display:flex;justify-content:space-between;align-items:center"><b>🔎 Enviar solo si se cumplen estas condiciones</b><button class="wbt-b" data-regla style="height:32px">+ Añadir regla</button></div>
+            <div class="wbt-sec"><div style="display:flex;justify-content:space-between;align-items:center"><b>🔎 Enviar solo si se cumplen estas condiciones</b><button class="wbt-b" data-regla style="height:32px" ${muestra ? "" : "disabled"}>+ Añadir regla</button></div>
               ${reglas.length ? `<div class="wbf-radio"><label><input type="radio" name="wbf-modo" value="alguna" ${cfg.reglas.modo !== "todas" ? "checked" : ""}> Enviar si se cumple <b>alguna</b> regla</label>
                 <label><input type="radio" name="wbf-modo" value="todas" ${cfg.reglas.modo === "todas" ? "checked" : ""}> Enviar solo si se cumplen <b>todas</b></label></div>
-                ${reglas.map((r, i) => `<div class="wbf-regla" data-regla-i="${i}"><select class="wbt-in" data-rcampo>${opciones(r, false)}</select>
+                ${reglas.map((r, i) => `<div class="wbf-regla" data-regla-i="${i}">${dd("r:" + i, r, false)}
                   <select class="wbt-in" data-rop>${OPS.map(([k, l]) => `<option value="${k}" ${r.op === k ? "selected" : ""}>${l}</option>`).join("")}</select>
                   <input class="wbt-in" data-rvalor value="${esc(r.valor)}" placeholder="Valor (ej.: Cash on Delivery (COD))" ${["vacio", "no_vacio"].includes(r.op) ? 'style="visibility:hidden"' : ""}>
                   <span class="wbf-ok" data-rok="${i}"></span><button class="wbf-x" data-rquitar="${i}" title="Quitar">✕</button></div>`).join("")}`
@@ -1922,9 +1956,9 @@
         ? `<div class="wbf-dato" style="${vista.cumple ? "background:#dcfce7;border-color:#bbf7d0;color:#166534" : "background:#fee2e2;border-color:#fecaca;color:#991b1b"}">${vista.cumple ? "✓ Con el pedido de muestra <b>se enviaría</b>." : "✗ Con el pedido de muestra <b>no se enviaría</b> (no cumple las condiciones)."}</div>` : "";
     };
     const configParaEnviar = () => {
-      const limpio = (m) => ({ ruta: m._fijo ? "" : m.ruta || "", formato: m.formato || "", fijo: m._fijo ? m.fijo || "" : "" });
+      const limpio = (m) => ({ ruta: m._fijo ? "" : m.ruta || "", formato: m.formato || "", fijo: m._fijo ? m.fijo || "" : "", campo: m.campo || "", sep: m.sep ?? "" });
       const vars = {};
-      for (const v of varsDe(tpl())) vars[v] = limpio(cfg.vars[v] || sugerir(v));
+      for (const v of varsDe(tpl())) vars[v] = limpio(cfg.vars[v] || VACIO());
       const bots = {};
       for (const b of botonesDe(tpl())) if (cfg.botones[b.i]) bots[b.i] = cfg.botones[b.i];
       return { telefono: limpio(cfg.telefono), nombre_contacto: limpio(cfg.nombre_contacto), vars, botones: bots, prefijo: cfg.prefijo, espera: cfg.espera, reglas: cfg.reglas };
@@ -1947,11 +1981,31 @@
       alCerrar();
     };
 
+    const recordarCabecera = () => { f.nombre = ov.querySelector("#wbf-nombre").value; f.activo = ov.querySelector("#wbf-activo").checked; };
+    function elegirDd(id, v) {
+      if (id.startsWith("r:")) cfg.reglas.lista[Number(id.slice(2))].ruta = v;
+      else {
+        const m = mapaDe(id.slice(2));
+        m._fijo = v === "__fijo";
+        m.ruta = m._fijo ? "" : v;
+        const val = muestra && m.ruta ? leer(muestra, m.ruta) : null;
+        // Una lista de productos se une como en BotSailor (name con guion)
+        if ((m.ruta === "line_items" || (Array.isArray(val) && val[0] && typeof val[0] === "object")) && m.formato !== "productos") { m.formato = "lista"; m.campo = m.campo || "name"; m.sep = m.sep || " - "; }
+      }
+      recordarCabecera(); pintar(); recalcular(true);
+    }
+
     pintar();
     recalcular(true);
 
     ov.addEventListener("click", async (e) => {
       const el = e.target;
+      const opDd = el.closest("[data-ddv]");
+      if (opDd) return elegirDd(opDd.closest("[data-dd]").dataset.dd, opDd.dataset.ddv);
+      if (el.closest(".wbf-ddp")) return;
+      const bDd = el.closest(".wbf-ddb");
+      if (bDd) { const w = bDd.closest("[data-dd]"); return w.querySelector(".wbf-ddp") ? w.querySelector(".wbf-ddp").remove() : abrirDd(w); }
+      ov.querySelectorAll(".wbf-ddp").forEach((p) => p.remove());
       if (el === ov || el.closest("[data-cerrar]")) return cerrar();
       if (el.closest("[data-copiar]")) return copiar(f.url);
       const o = el.closest("[data-origen]");
@@ -1968,10 +2022,9 @@
         }, 3000);
         return pintar();
       }
-      if (el.closest("[data-usarjson]") || el.closest("[data-ejemplo]")) {
+      if (el.closest("[data-usarjson]")) {
         let m;
-        if (el.closest("[data-ejemplo]")) m = EJEMPLO_PEDIDO;
-        else { try { m = JSON.parse(ov.querySelector("#wbf-json").value); } catch (er) { return aviso("JSON no válido", "Revisa que esté completo y bien copiado.", true); } }
+        try { m = JSON.parse(ov.querySelector("#wbf-json").value); } catch (er) { return aviso("JSON no válido", "Revisa que esté completo y bien copiado.", true); }
         try { const r = await api("/flujos/" + f.id + "/muestra", { method: "POST", body: JSON.stringify({ muestra: m }) }); nuevaMuestra(m, r.muestra_at); }
         catch (er) { aviso("No se pudo usar", er.message, true); }
         return;
@@ -2017,20 +2070,18 @@
       const fm = el.closest("[data-mapa]");
       if (fm) {
         const m = mapaDe(fm.dataset.mapa);
-        if (el.matches("[data-campo]")) {
-          m._fijo = el.value === "__fijo";
-          m.ruta = m._fijo ? "" : el.value;
-          if (m.ruta === "line_items" && !m.formato) m.formato = "productos";
-          f.nombre = ov.querySelector("#wbf-nombre").value; f.activo = ov.querySelector("#wbf-activo").checked;
-          pintar();
-        } else if (el.matches("[data-formato]")) m.formato = el.value;
-        return recalcular();
+        if (el.matches("[data-formato]")) {
+          m.formato = el.value;
+          if (m.formato === "lista") { m.campo = m.campo || "name"; m.sep = m.sep || " - "; }
+          recordarCabecera(); pintar();
+        } else if (el.matches("[data-lcampo]")) { m.campo = el.value; recordarCabecera(); pintar(); }
+        else if (el.matches("[data-lsep]")) { m.sep = el.value; recordarCabecera(); pintar(); }
+        return recalcular(true);
       }
       if (el.matches("[data-boton]")) { const n = Number(el.value); if (n) cfg.botones[el.dataset.boton] = n; else delete cfg.botones[el.dataset.boton]; return; }
       const rg = el.closest("[data-regla-i]");
       if (rg) {
         const r = cfg.reglas.lista[Number(rg.dataset.reglaI)];
-        if (el.matches("[data-rcampo]")) r.ruta = el.value;
         if (el.matches("[data-rop]")) { r.op = el.value; const vi = rg.querySelector("[data-rvalor]"); vi.style.visibility = ["vacio", "no_vacio"].includes(r.op) ? "hidden" : ""; }
         return recalcular();
       }
