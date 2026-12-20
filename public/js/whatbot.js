@@ -4,6 +4,21 @@
 // guardadas en memoria. Cuando se conecte la API de WhatsApp (Cloud API)
 // los datos vendran del servidor y el envio sera real.
 // =====================================================================
+// Iconos de linea para los botones de accion de WhatBot
+window.wbIco = (function () {
+  const P = {
+    ver: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    editar: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/>',
+    duplicar: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    mover: '<path d="m8 3-4 4 4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
+    borrar: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
+    enlace: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+    registro: '<path d="M3 3v18h18"/><path d="M8 17v-5"/><path d="M13 17V8"/><path d="M18 17v-9"/>',
+    subir: '<path d="m18 15-6-6-6 6"/>', bajar: '<path d="m6 9 6 6 6-6"/>', quitar: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  };
+  return (k) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[k] || ""}</svg>`;
+})();
+
 (function () {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const COLORES = ["#0ea5e9", "#8b5cf6", "#f59e0b", "#10b981", "#ef4444", "#ec4899", "#14b8a6", "#6366f1"];
@@ -983,8 +998,9 @@
       .wba-cab h3{margin:0;font-size:17px;font-weight:800}
       .wba-nuevo{height:38px;padding:0 16px;border:none;border-radius:10px;background:#0ea5e9;color:#fff;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
       .wba-nuevo:hover{background:#0284c7}
-      .wbr-acc{width:32px;height:32px;border:1px solid #e5e7eb;background:#fff;border-radius:8px;cursor:pointer;font-size:14px;margin-left:4px}
-      .wbr-acc:hover:not(:disabled){background:#f0f9ff;border-color:#7dd3fc}
+      .wbr-acc{width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;border:1px solid #e5e7eb;background:#fff;color:#334155;border-radius:9px;cursor:pointer;margin-left:5px;padding:0;transition:.15s}
+      .wbr-acc.rojo:hover:not(:disabled){color:#dc2626;border-color:#fca5a5;background:#fef2f2}
+      .wbr-acc:hover:not(:disabled){background:#f0f9ff;border-color:#7dd3fc;color:#0284c7}
       .wbr-acc:disabled{opacity:.35;cursor:default}
       .wba-vacio{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:40px 20px;text-align:center;color:#6b7280;font-size:14px}
       .wba-vacio div{font-size:44px;line-height:1}
@@ -1027,9 +1043,9 @@
           <td style="padding:12px 8px;border-bottom:1px solid var(--border)">${r.bloques.map((b) => TIPO[b.tipo]?.ico || "").join(" ")}</td>
           <td style="padding:12px 8px;border-bottom:1px solid var(--border);color:#4b5563">${fechaCorta(r.updated_at)}</td>
           <td style="padding:12px 8px;border-bottom:1px solid var(--border);text-align:right;white-space:nowrap">
-            <button class="wbr-acc" data-editar="${r.id}" title="Editar">✏️</button>
-            <button class="wbr-acc" data-duplicar="${r.id}" title="Duplicar">⧉</button>
-            <button class="wbr-acc" data-borrar="${r.id}" title="Eliminar" style="color:#dc2626">🗑️</button>
+            <button class="wbr-acc" data-editar="${r.id}" title="Editar">${wbIco("editar")}</button>
+            <button class="wbr-acc" data-duplicar="${r.id}" title="Duplicar">${wbIco("duplicar")}</button>
+            <button class="wbr-acc rojo" data-borrar="${r.id}" title="Eliminar">${wbIco("borrar")}</button>
           </td></tr>`).join("")}</tbody></table></div>`}`;
     cont._lista = lista;
   }
@@ -1064,9 +1080,9 @@
               <div style="display:flex;align-items:center;gap:8px">
                 <b>${TIPO[b.tipo].ico} ${i + 1}. ${TIPO[b.tipo].nom}</b>
                 <span style="margin-left:auto;display:flex;gap:4px">
-                  <button class="wbr-acc" data-subir="${i}" ${i === 0 ? "disabled" : ""} title="Subir">↑</button>
-                  <button class="wbr-acc" data-bajar="${i}" ${i === datos.bloques.length - 1 ? "disabled" : ""} title="Bajar">↓</button>
-                  <button class="wbr-acc" data-quitar="${i}" title="Quitar" style="color:#dc2626">✕</button>
+                  <button class="wbr-acc" data-subir="${i}" ${i === 0 ? "disabled" : ""} title="Subir">${wbIco("subir")}</button>
+                  <button class="wbr-acc" data-bajar="${i}" ${i === datos.bloques.length - 1 ? "disabled" : ""} title="Bajar">${wbIco("bajar")}</button>
+                  <button class="wbr-acc rojo" data-quitar="${i}" title="Quitar">${wbIco("quitar")}</button>
                 </span>
               </div>
               ${b.tipo !== "texto" ? `
@@ -1235,8 +1251,9 @@
       .wbt tr:hover td{background:#f8fcff}
       .wbt-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
       .wbt-pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
-      .wbt-acc{width:32px;height:32px;border:1px solid #e5e7eb;background:#fff;border-radius:8px;cursor:pointer;font-size:14px;margin-left:4px}
-      .wbt-acc:hover{background:#f0f9ff;border-color:#7dd3fc}
+      .wbt-acc{width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;border:1px solid #e5e7eb;background:#fff;color:#334155;border-radius:9px;cursor:pointer;margin-left:5px;padding:0;transition:.15s}
+      .wbt-acc:hover{background:#f0f9ff;border-color:#7dd3fc;color:#0284c7}
+      .wbt-acc.rojo:hover{color:#dc2626;border-color:#fca5a5;background:#fef2f2}
       .wbt-vacio{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:60px 20px;text-align:center;color:#6b7280;font-size:14px}
       .wbt-m{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:99999;padding:16px}
       .wbt-mc{background:#fff;color:#1f2937;border-radius:16px;width:100%;max-width:1080px;max-height:94vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3)}
@@ -1365,7 +1382,7 @@
                 <span style="font-size:12px;font-weight:700;color:#0369a1;white-space:nowrap">${b.tipo === "respuesta" ? "↩ Respuesta" : b.tipo === "url" ? "↗ Enlace" : "📞 Llamada"}</span>
                 <input class="wbt-in" data-btxt="${i}" maxlength="25" value="${esc(b.texto)}" placeholder="Texto del botón (máx. 25)" ${b.tipo === "respuesta" ? 'list="wbt-resp"' : ""} ${dis}>
                 ${b.tipo === "url" ? `<input class="wbt-in" data-burl="${i}" value="${esc(b.url || "")}" placeholder="https://…" ${dis}>` : b.tipo === "telefono" ? `<input class="wbt-in" data-btel="${i}" value="${esc(b.telefono || "")}" placeholder="+34 600 000 000" ${dis}>` : '<small style="font-size:11.5px">Si coincide con el título de una respuesta automática, se envía al pulsarlo.</small>'}
-                ${soloVer ? "<span></span>" : `<button class="wbt-acc" data-bquitar="${i}" title="Quitar" style="color:#dc2626">✕</button>`}
+                ${soloVer ? "<span></span>" : `<button class="wbt-acc rojo" data-bquitar="${i}" title="Quitar">${wbIco("quitar")}</button>`}
               </div>`).join("")}
               ${!soloVer && d.botones.length < 10 ? `<div class="wbt-tool"><button data-badd="respuesta">+ ↩ Respuesta rápida</button><button data-badd="url">+ ↗ Enlace</button><button data-badd="telefono">+ 📞 Llamada</button></div>` : ""}
               ${!d.botones.length && soloVer ? "<small>Sin botones</small>" : ""}
@@ -1447,7 +1464,7 @@
         <small style="display:block;color:#6b7280;margin-bottom:10px">Pulsa una para rellenar el template con ella. Luego puedes cambiar lo que quieras.</small>
         ${modelos.length ? modelos.map((m) => `<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
           <button data-modelo="${m.id}" style="flex:1;text-align:left;min-height:36px;padding:6px 11px;border:1px solid #bae6fd;background:#f8fcff;border-radius:9px;font:inherit;font-size:13px;font-weight:700;color:#0369a1;cursor:pointer">${esc(m.titulo)}<span style="display:block;font-size:11.5px;font-weight:500;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px">${esc(aNumerales(m.datos.cuerpo).slice(0, 70))}</span></button>
-          ${esAdmin ? `<button class="wbt-acc" data-modborrar="${m.id}" title="Quitar de predeterminadas" style="color:#dc2626">🗑️</button>` : ""}</div>`).join("") : '<small style="color:#9ca3af">Aún no hay plantillas predeterminadas.</small>'}
+          ${esAdmin ? `<button class="wbt-acc rojo" data-modborrar="${m.id}" title="Quitar de predeterminadas">${wbIco("borrar")}</button>` : ""}</div>`).join("") : '<small style="color:#9ca3af">Aún no hay plantillas predeterminadas.</small>'}
         ${esAdmin ? '<button id="wbt-modguardar" class="wbt-b" style="width:100%;margin-top:8px">⭐ Guardar este como predeterminada</button><small style="display:block;margin-top:6px;color:#6b7280">Solo tú (admin) ves este botón. Las predeterminadas les salen a todos los usuarios.</small>' : ""}
       </div>`;
     }
@@ -1597,11 +1614,11 @@
             <td><span class="wbt-pill" style="color:${e[1]};background:${e[2]}" ${motivo ? `title="Motivo: ${esc(motivo)}"` : ""}>${esc(e[0])}</span></td>
             ${varios ? `<td style="white-space:nowrap">${esc(t.numero)}</td>` : ""}
             <td style="text-align:right;white-space:nowrap">
-              <button class="wbt-acc" data-ver="${i}" title="Ver">👁️</button>
-              <button class="wbt-acc" data-editar="${i}" title="Editar">✏️</button>
-              <button class="wbt-acc" data-duplicar="${i}" title="Duplicar">⧉</button>
-              <button class="wbt-acc" data-mover="${i}" title="${tipo === "respuesta" ? "Pasar a Templates automáticos" : "Pasar a Templates respuestas"}">⇄</button>
-              <button class="wbt-acc" data-borrar="${i}" title="Eliminar" style="color:#dc2626">🗑️</button>
+              <button class="wbt-acc" data-ver="${i}" title="Ver">${wbIco("ver")}</button>
+              <button class="wbt-acc" data-editar="${i}" title="Editar">${wbIco("editar")}</button>
+              <button class="wbt-acc" data-duplicar="${i}" title="Duplicar">${wbIco("duplicar")}</button>
+              <button class="wbt-acc" data-mover="${i}" title="${tipo === "respuesta" ? "Pasar a Templates automáticos" : "Pasar a Templates respuestas"}">${wbIco("mover")}</button>
+              <button class="wbt-acc rojo" data-borrar="${i}" title="Eliminar">${wbIco("borrar")}</button>
             </td></tr>`;
         }).join("")}</tbody></table>${!vis.length ? '<div class="wbt-vacio">Ningún template coincide con la búsqueda.</div>' : ""}</div>`;
     };
@@ -2118,7 +2135,7 @@
           return `<tr><td style="font-weight:700">${i + 1}</td>
             <td><b>${esc(f.nombre)}</b><div style="font-size:12px;color:#6b7280">Template: ${f.template ? esc(f.template) : '<span style="color:#b45309">sin elegir</span>'}${f.config.espera ? ` · espera ${f.config.espera} min` : ""}</div></td>
             <td><label class="wbf-sw" title="${f.activo ? "Desactivar" : "Activar"}"><input type="checkbox" data-activo="${f.id}" ${f.activo ? "checked" : ""}><span></span></label></td>
-            <td style="white-space:nowrap"><button class="wbt-acc" data-editar="${f.id}" title="Editar">✏️</button><button class="wbt-acc" data-copiar="${f.id}" title="Copiar el enlace para Shopify">🔗</button><button class="wbt-acc" data-registro="${f.id}" title="Registro de envíos">📊</button><button class="wbt-acc" data-duplicar="${f.id}" title="Duplicar">⧉</button><button class="wbt-acc" data-borrar="${f.id}" title="Eliminar" style="color:#dc2626">🗑️</button></td>
+            <td style="white-space:nowrap"><button class="wbt-acc" data-editar="${f.id}" title="Editar">${wbIco("editar")}</button><button class="wbt-acc" data-copiar="${f.id}" title="Copiar el enlace para Shopify">${wbIco("enlace")}</button><button class="wbt-acc" data-registro="${f.id}" title="Registro de envíos">${wbIco("registro")}</button><button class="wbt-acc" data-duplicar="${f.id}" title="Duplicar">${wbIco("duplicar")}</button><button class="wbt-acc rojo" data-borrar="${f.id}" title="Eliminar">${wbIco("borrar")}</button></td>
             <td style="font-weight:800;color:#0ea5e9;font-size:15px">${s.recibidos}</td>
             ${stat(s.enviados, s.recibidos, "#0ea5e9", "Enviados", s.pendientes ? ` · ⏱ ${s.pendientes} en espera` : "")}
             ${stat(s.entregados, s.enviados, "#22c55e", "Entregados")}
