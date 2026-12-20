@@ -4161,7 +4161,7 @@ if (id === "mi-equipo") {
     }
     wrap.innerHTML = miCuenta + `
       <div class="client-table">
-        <div class="client-row client-head" style="${COLS_EQ}"><div>Email</div><div>Contraseña</div><div>Estado</div><div>Permisos</div></div>
+        <div class="client-row client-head" style="${COLS_EQ}"><div>Email</div><div>Contraseña</div><div>Estado</div><div>${enWb ? "Acceso a WhatBot" : "Permisos"}</div></div>
         ${users.map(u => {
           let perms = ALL_PERMS_EQ;
           try { if (u.permissions) perms = JSON.parse(u.permissions); } catch {}
@@ -4170,10 +4170,14 @@ if (id === "mi-equipo") {
             <div style="font-size:13px;">${escapeHtml(u.email)}</div>
             ${btnPass(`resetPassword('${u.id}', 'apoyo')`)}
             <div><span style="padding:2px 10px;border-radius:20px;font-size:11px;font-weight:700;background:${u.active!==0?'rgba(34,197,94,.12)':'rgba(239,68,68,.12)'};color:${u.active!==0?'#16a34a':'#dc2626'};">${u.active!==0?"Activa":"Inactiva"}</span></div>
-            <div><button onclick="openEquipoPermisos(${u.id},'${escapeHtml(u.email)}')" style="padding:5px 12px;font-size:12px;border-radius:6px;border:1px solid #374151;background:var(--card);color:var(--text);cursor:pointer;font-family:inherit;">✏️ Editar permisos</button></div>
+            <div>${enWb
+              // En WhatBot el acceso es completo: los permisos por sección son de ProfitCOD
+              ? '<span style="padding:2px 10px;border-radius:20px;font-size:11px;font-weight:700;background:rgba(14,165,233,.12);color:#0284c7;">Completo</span>'
+              : `<button onclick="openEquipoPermisos(${u.id},'${escapeHtml(u.email)}')" style="padding:5px 12px;font-size:12px;border-radius:6px;border:1px solid #374151;background:var(--card);color:var(--text);cursor:pointer;font-family:inherit;">✏️ Editar permisos</button>`}</div>
           </div>`;
         }).join("")}
-      </div>`;
+      </div>
+      ${enWb ? '<div style="margin-top:14px;font-size:12.5px;color:var(--muted);line-height:1.6;">En WhatBot las cuentas de apoyo tienen acceso completo. Para limitar a qué secciones entra cada una, edita sus permisos en <b>ProfitCOD → Mi equipo</b> (necesita plan de ProfitCOD).</div>' : ""}`;
   };
 
   window.openEquipoPermisos = async function(userId, email) {
