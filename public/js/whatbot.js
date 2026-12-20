@@ -1685,8 +1685,7 @@ window.wbIco = (function () {
   const aviso = (t, m, err) => (typeof showToast === "function" ? showToast(t, m, err ? "#dc2626" : "#22c55e") : alert(m));
   const copiar = (txt) => (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => aviso("Copiado", "Enlace copiado al portapapeles.")).catch(() => prompt("Copia el enlace:", txt));
 
-  const FORMATOS = [["", "Sin formato"], ["lista", "Unir lista (concat-list-items)"], ["productos", "Productos (nombre x cantidad)"], ["capitalizar", "Capitalizar (Juan Pérez)"], ["mayusculas", "MAYÚSCULAS"],
-    ["minusculas", "minúsculas"], ["primera_palabra", "Solo la primera palabra"], ["decimal_coma", "Decimal con coma (23,97)"], ["fecha", "Fecha (dd/mm/aaaa)"]];
+  const FORMATOS = [["", "Sin formato"], ["lista", "Unir lista (concat-list-items)"]];
   const SEPARADORES = [[", ", "Coma  ( , )"], [" - ", "Guion  ( - )"], [" / ", "Barra  ( / )"], [" | ", "Barra vertical  ( | )"], [" · ", "Punto  ( · )"], [" + ", "Más  ( + )"], [" ", "Espacio"]];
   const DATOS_ITEM = { name: "Nombre completo (name)", title: "Nombre del producto (title)", variant_title: "Variante (variant_title)", quantity: "Cantidad (quantity)",
     price: "Precio (price)", sku: "SKU (sku)", vendor: "Proveedor (vendor)" };
@@ -2011,7 +2010,7 @@ window.wbIco = (function () {
         m.ruta = m._fijo ? "" : v;
         const val = muestra && m.ruta ? leer(muestra, m.ruta) : null;
         // Una lista de productos se une como en BotSailor (name con guion)
-        if ((m.ruta === "line_items" || (Array.isArray(val) && val[0] && typeof val[0] === "object")) && m.formato !== "productos") { m.formato = "lista"; m.campo = m.campo || "name"; m.sep = m.sep || " - "; }
+        if ((m.ruta === "line_items" || (Array.isArray(val) && val[0] && typeof val[0] === "object"))) { m.formato = "lista"; m.campo = m.campo || "name"; m.sep = m.sep || " - "; }
       }
       recordarCabecera(); pintar(); recalcular(true);
     }

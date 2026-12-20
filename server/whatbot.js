@@ -1017,7 +1017,7 @@ const PREFIJOS = { ES: "34", PT: "351", IT: "39", FR: "33", DE: "49", GB: "44", 
   UY: "598", PY: "595", BO: "591", CR: "506", PA: "507", GT: "502", HN: "504", SV: "503", NI: "505", MA: "212" };
 const TELEFONOS_PEDIDO = ["shipping_address>phone", "billing_address>phone", "customer>phone", "phone", "customer>default_address>phone"];
 const OPERADORES = ["igual", "distinto", "contiene", "no_contiene", "empieza", "vacio", "no_vacio", "mayor", "menor"];
-const FORMATEADORES = ["", "lista", "productos", "mayusculas", "minusculas", "capitalizar", "primera_palabra", "decimal_coma", "fecha"];
+const FORMATEADORES = ["", "lista"];
 
 // "billing_address>phone", "line_items>0>name" o "line_items>*>name" (todos, separados por comas)
 function leerRuta(obj, ruta) {
@@ -1043,18 +1043,10 @@ function aTexto(v, formato, { campo, sep } = {}) {
   if (formato === "lista" && Array.isArray(v)) {
     const k = campo || "name";
     s = v.map((x) => (x && typeof x === "object" ? x[k] ?? (k === "name" ? x.title : undefined) : x)).filter((x) => x != null && x !== "" && typeof x !== "object").join(sep || ", ");
-  } else if (formato === "productos" && Array.isArray(v)) s = v.map((x) => (x && typeof x === "object" ? `${x.title || x.name || ""}${x.variant_title ? " (" + x.variant_title + ")" : ""} x${x.quantity || 1}` : String(x))).join(", ");
-  else if (Array.isArray(v)) s = v.map((x) => (x && typeof x === "object" ? x.name || x.title || "" : String(x))).filter(Boolean).join(", ");
+  } else if (Array.isArray(v)) s = v.map((x) => (x && typeof x === "object" ? x.name || x.title || "" : String(x))).filter(Boolean).join(", ");
   else if (typeof v === "object") s = "";
   else s = String(v);
-  s = s.trim();
-  if (formato === "mayusculas") s = s.toUpperCase();
-  else if (formato === "minusculas") s = s.toLowerCase();
-  else if (formato === "capitalizar") s = s.toLowerCase().replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase());
-  else if (formato === "primera_palabra") s = s.split(/\s+/)[0] || "";
-  else if (formato === "decimal_coma") s = s.replace(/^(-?\d+)\.(\d+)$/, "$1,$2");
-  else if (formato === "fecha") { const d = new Date(s); if (!isNaN(d)) s = d.toLocaleDateString("es-ES", { timeZone: "Europe/Madrid" }); }
-  return s;
+  return s.trim();
 }
 
 function telefonoDe(raw, p, prefijo) {
