@@ -1920,8 +1920,8 @@ window.wbIco = (function () {
                     <button class="wbt-b" data-recargar-resp title="Actualizar la lista de respuestas automáticas" style="flex-shrink:0">↻</button></span></label>
                   <label class="wbf-lab">Acción en Shopify<select class="wbt-in" data-baccion="${b.i}">
                     <option value="">Ninguna</option>
-                    <option value="etiqueta" ${o.accion === "etiqueta" ? "selected" : ""}>🏷️ ${esc(b.text)} (shopify-order-tag-update)</option>
-                    <option value="cancelar" ${o.accion === "cancelar" ? "selected" : ""}>❌ ${esc(b.text)} (shopify-order-cancel)</option></select></label>
+                    <option value="etiqueta" ${o.accion === "etiqueta" ? "selected" : ""}>🏷️ ETIQUETA EN SHOPIFY</option>
+                    <option value="cancelar" ${o.accion === "cancelar" ? "selected" : ""}>❌ CANCELAR PEDIDO</option></select></label>
                   ${o.accion === "etiqueta" ? `<label class="wbf-lab" style="grid-column:1/-1">Etiqueta que se añadirá al pedido en Shopify *<input class="wbt-in" data-betiqueta="${b.i}" value="${esc(o.etiqueta)}" maxlength="40" placeholder="Ej.: CONFIRMADO"></label>` : ""}
                   <div class="wbf-res" style="grid-column:1/-1">${errorResp ? `<span class="mal">⚠️ No se pudieron cargar las respuestas automáticas: ${esc(errorResp)}</span>`
                     : !respuestas.length ? '<span class="mal">Aún no tienes respuestas automáticas. Créala en la pestaña <b>Respuestas automáticas</b> y pulsa ↻.</span>'
