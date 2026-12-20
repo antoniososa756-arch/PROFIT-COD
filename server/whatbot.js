@@ -261,6 +261,13 @@ function textoDeMensaje(m) {
   }
 }
 
+// Antes de escribir a un numero: si aun no hay chat con el, cuenta como chat nuevo
+// del plan de WhatBot (error si ya llego al limite del mes)
+async function permitirChatNuevo(con, waId) {
+  const ya = await db.get(`SELECT 1 FROM wa_contactos WHERE conexion_id = ? AND wa_id = ?`, [con.id, String(waId)]);
+  if (!ya) await require("./whatbot-planes").comprobarChatNuevo(con.user_id);
+}
+
 async function contactoDe(con, waId, nombre) {
   const r = await db.get(
     `INSERT INTO wa_contactos (user_id, conexion_id, wa_id, nombre, created_at) VALUES (?, ?, ?, ?, ?)
@@ -717,6 +724,7 @@ router.post("/nuevo-chat", async (req, res) => {
     if (!plantilla || !idioma) return res.status(400).json({ error: "Elige un template" });
     const con = await db.get(`SELECT * FROM wa_conexiones WHERE id = ? AND user_id = ?`, [conexion_id, req.user.id]);
     if (!con) return res.status(404).json({ error: "Número de WhatsApp no encontrado" });
+    try { await permitirChatNuevo(con, waId); } catch (e) { return res.status(e.status || 402).json({ error: e.message }); }
     const r = await graph("POST", `${con.phone_number_id}/messages`, descifrar(con.token_cifrado), {
       messaging_product: "whatsapp", to: waId, type: "template", template: { name: plantilla, language: { code: idioma } },
     });
@@ -1198,6 +1206,7 @@ async function enviarDesdeFlujo(f, p, tel, envioId) {
   const con = await db.get(`SELECT * FROM wa_conexiones WHERE id = ? AND user_id = ?`, [f.conexion_id, f.user_id]);
   if (!con) throw new Error("El número de WhatsApp del flujo ya no está conectado");
   if (!f.template) throw new Error("El flujo no tiene template");
+  if (envioId) await permitirChatNuevo(con, tel); // los envios de prueba no cuentan
   const cid = await contactoDe(con, tel, null); // el nombre llega del perfil de WhatsApp cuando el cliente escribe
   const payloads = {};
   for (const [i, b] of Object.entries(cfg.botones)) {

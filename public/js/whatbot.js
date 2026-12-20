@@ -2219,7 +2219,6 @@ window.wbIco = (function () {
   }
   const aviso = (t, m, error) => (typeof showToast === "function" ? showToast(t, m, error ? "#dc2626" : "#0ea5e9") : alert(m));
   const euros = (n) => Number(n || 0).toLocaleString("es-ES", { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 }) + " €";
-  const POR = { month: "/mes", year: "/año" };
   const dia = (d) => (d ? new Date(d).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }) : "—");
   // Vuelta desde el pago de Stripe (?wbpago=ok): se lee al cargar, antes de que la app cambie la URL
   let vueltaPago = new URLSearchParams(location.search).get("wbpago");
@@ -2246,16 +2245,22 @@ window.wbIco = (function () {
       .wbp-actual b{font-size:18px}
       .wbp-est{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;margin-left:8px;vertical-align:middle}
       .wbp-est.ok{background:#dcfce7;color:#15803d}.wbp-est.aviso{background:#fef3c7;color:#b45309}.wbp-est.mal{background:#fee2e2;color:#b91c1c}
-      .wbp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px}
-      .wbp-card{position:relative;border:1px solid var(--border);border-radius:18px;background:#fff;padding:26px 22px 22px;display:flex;flex-direction:column;gap:14px}
+      .wbp-uso{display:flex;flex-direction:column;gap:8px}
+      .wbp-uso .fila{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+      .wbp-uso .num{font-size:22px;font-weight:900}
+      .wbp-uso .num small{font-size:14px;font-weight:600;color:#6b7280}
+      .wbp-barra{height:10px;border-radius:999px;background:#e5e7eb;overflow:hidden}
+      .wbp-barra i{display:block;height:100%;border-radius:999px;background:#22c55e}
+      .wbp-barra.aviso i{background:#f59e0b}.wbp-barra.lleno i{background:#ef4444}
+      .wbp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,340px));gap:20px;justify-content:center}
+      .wbp-card{position:relative;border:1px solid var(--border);border-radius:18px;background:#fff;padding:28px 24px 24px;display:flex;flex-direction:column;gap:14px}
       body.dark .wbp-card{background:var(--card)}
       .wbp-card.dest{border:2px solid #0ea5e9;box-shadow:0 10px 28px rgba(14,165,233,.15)}
       .wbp-card.mio{border:2px solid #22c55e}
       .wbp-cinta{position:absolute;top:-12px;left:50%;transform:translateX(-50%);font-size:11.5px;font-weight:800;color:#fff;background:#0ea5e9;border-radius:999px;padding:4px 12px;white-space:nowrap}
       .wbp-card.mio .wbp-cinta{background:#22c55e}
       .wbp-nom{font-size:18px;font-weight:800}
-      .wbp-desc{font-size:13px;color:#6b7280;line-height:1.5;min-height:20px}
-      .wbp-precio{font-size:34px;font-weight:900;letter-spacing:-.5px}
+      .wbp-precio{font-size:36px;font-weight:900;letter-spacing:-.5px}
       .wbp-precio small{font-size:14px;font-weight:600;color:#6b7280;letter-spacing:0}
       .wbp-car{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px;flex:1}
       .wbp-car li{display:flex;gap:9px;font-size:13.5px;line-height:1.45}
@@ -2266,8 +2271,7 @@ window.wbIco = (function () {
       .wbp-btn.sec{background:#fff;color:#0284c7;border:1px solid #bae6fd}
       .wbp-btn.sec:hover{background:#f0f9ff}
       .wbp-btn.verde{background:#22c55e}.wbp-btn.verde:hover{background:#16a34a}
-      .wbp-btn.rojo{background:#fff;color:#dc2626;border:1px solid #fecaca}
-      .wbp-btn.mini{height:34px;font-size:12.5px;padding:0 12px;border-radius:9px}
+      .wbp-btn.mini{height:42px;font-size:12.5px;padding:0 12px;border-radius:9px}
       .wbp-vacio{padding:40px 20px;text-align:center;color:#6b7280;font-size:14px;line-height:1.6}
       .wbp-nota{border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.55;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412}
       .wbp-nota.azul{background:#f0f9ff;border-color:#bae6fd;color:#075985}
@@ -2275,16 +2279,12 @@ window.wbIco = (function () {
       .wbp-tabla th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;color:#6b7280;font-weight:700;padding:10px 12px;border-bottom:1px solid var(--border)}
       .wbp-tabla td{padding:13px 12px;border-bottom:1px solid var(--border);vertical-align:middle}
       .wbp-tabla tr:last-child td{border-bottom:none}
-      .wbp-acc{display:flex;gap:8px;justify-content:flex-end}
       .wbp-campo{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700}
       .wbp-campo small{font-weight:500;color:#6b7280;line-height:1.45}
-      .wbp-campo input,.wbp-campo select,.wbp-campo textarea{height:42px;border:1px solid var(--border);border-radius:10px;padding:0 12px;font:inherit;font-size:14px;font-weight:500;background:#fff;color:inherit}
-      body.dark .wbp-campo input,body.dark .wbp-campo select,body.dark .wbp-campo textarea{background:transparent}
-      .wbp-campo textarea{height:auto;min-height:130px;padding:10px 12px;resize:vertical;line-height:1.5}
-      .wbp-form{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-      .wbp-form .todo{grid-column:1/-1}
-      .wbp-chk{display:flex;align-items:center;gap:9px;font-size:13.5px;font-weight:600;cursor:pointer}
-      .wbp-chk input{width:17px;height:17px}
+      .wbp-campo input{height:42px;border:1px solid var(--border);border-radius:10px;padding:0 12px;font:inherit;font-size:14px;font-weight:500;background:#fff;color:inherit}
+      body.dark .wbp-campo input{background:transparent}
+      .wbp-dos{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+      .wbp-sep{border-top:1px solid var(--border);padding-top:18px}
       .wbp-copiar{display:flex;gap:8px}
       .wbp-copiar input{flex:1;font-family:ui-monospace,monospace;font-size:12.5px}
       .wbp-pasos{margin:8px 0 0;padding-left:20px;font-size:13px;font-weight:500;line-height:1.75;color:#374151}
@@ -2293,91 +2293,86 @@ window.wbIco = (function () {
       body.dark .wbp-pasos code{background:rgba(255,255,255,.08)}
       .wbp-modo{font-size:11.5px;font-weight:800;border-radius:999px;padding:3px 10px;margin-left:8px}
       .wbp-modo.live{background:#dcfce7;color:#15803d}.wbp-modo.test{background:#fef3c7;color:#b45309}
-      .wbp-ov{position:fixed;inset:0;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;z-index:9999;padding:20px}
-      .wbp-modal{background:#fff;border-radius:18px;width:100%;max-width:640px;max-height:92vh;display:flex;flex-direction:column;box-shadow:0 24px 60px rgba(0,0,0,.3)}
-      body.dark .wbp-modal{background:var(--card)}
-      .wbp-mh{display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid var(--border);font-size:17px;font-weight:800}
-      .wbp-mh button{border:none;background:none;font-size:22px;cursor:pointer;color:#6b7280}
-      .wbp-mb{padding:20px 22px;overflow:auto}
-      .wbp-mf{display:flex;justify-content:flex-end;gap:10px;padding:14px 22px;border-top:1px solid var(--border)}
-      @media (max-width:700px){.wbp-form{grid-template-columns:1fr}}
+      @media (max-width:700px){.wbp-dos{grid-template-columns:1fr}}
     `;
     document.head.appendChild(s);
   }
 
-  // ---------------- Vista del cliente: planes y su plan ----------------
+  // ---------------- Vista del cliente: su plan, su uso y los planes ----------------
+  function htmlUso(uso) {
+    if (!uso) return "";
+    const lim = uso.limite;
+    const pct = lim ? Math.min(100, Math.round((uso.usados / lim) * 100)) : 0;
+    const cls = lim && uso.usados >= lim ? "lleno" : pct >= 80 ? "aviso" : "";
+    return `<div class="wbp-caja wbp-uso">
+      <div class="fila"><div class="wbp-tit" style="margin:0">Chats nuevos este mes</div>
+        <div class="num">${uso.usados.toLocaleString("es-ES")} <small>${lim ? "de " + lim.toLocaleString("es-ES") : uso.plan ? "· ilimitados" : ""}</small></div></div>
+      ${lim ? `<div class="wbp-barra ${cls}"><i style="width:${pct}%"></i></div>` : ""}
+      <div class="wbp-sub">Cuenta cada cliente nuevo con el que se abre un chat (por ejemplo, cada pedido que recibe la confirmación automática). Los mensajes dentro de cada chat son ilimitados.
+        ${uso.hasta ? ` El contador vuelve a 0 el <b>${dia(uso.hasta)}</b>.` : ""}</div>
+      ${lim && uso.usados >= lim ? `<div class="wbp-nota">Has llegado al límite de tu plan: las automatizaciones ya no abren chats nuevos hasta que se renueve. Los chats que ya tienes siguen funcionando. Pásate a <b>Ilimitado</b> para seguir sin límite.</div>` : ""}
+    </div>`;
+  }
+
   function htmlPlanes(est, admin) {
     const sus = est.suscripcion;
-    const mioId = sus && sus.activa && sus.plan ? sus.plan.id : null;
+    const mio = sus && sus.activa && sus.plan ? sus.plan.id : null;
     let h = "";
     if (sus && sus.plan) {
       const [txt, cls] = ESTADOS[sus.estado] || [sus.estado, "aviso"];
-      const fin = sus.estado === "canceled" ? "" : sus.cancela_al_final
+      const fin = sus.estado === "canceled" ? "" : sus.plan_pendiente
+        ? `El <b>${dia(sus.periodo_fin)}</b> pasarás al plan ${esc(sus.plan_pendiente.nombre)} (${euros(sus.plan_pendiente.precio)}/mes).`
+        : sus.cancela_al_final
         ? `Se cancela el <b>${dia(sus.periodo_fin)}</b>. Hasta entonces puedes seguir usándolo.`
         : `Se renueva el <b>${dia(sus.periodo_fin)}</b>.`;
       h += `<div class="wbp-caja wbp-actual">
         <div class="ico">💳</div>
         <div class="txt"><div class="wbp-sub">Tu plan de WhatBot</div><b>${esc(sus.plan.nombre)}</b> <span class="wbp-est ${cls}">${esc(txt)}</span>
-          <div class="wbp-sub" style="margin-top:4px">${euros(sus.plan.precio)}${POR[sus.plan.intervalo] || ""}${fin ? " · " + fin : ""}</div>
+          <div class="wbp-sub" style="margin-top:4px">${euros(sus.plan.precio)}/mes${fin ? " · " + fin : ""}</div>
           ${sus.estado === "past_due" ? `<div class="wbp-sub" style="color:#b45309;margin-top:4px">No se pudo cobrar la última renovación. Revisa tu tarjeta en “Gestionar suscripción”.</div>` : ""}</div>
         ${sus.puede_gestionar ? `<button class="wbp-btn sec" data-portal>Gestionar suscripción</button>` : ""}
       </div>`;
     } else {
       h += `<div class="wbp-caja"><div class="wbp-tit">Elige tu plan de WhatBot</div>
-        <div class="wbp-sub">WhatBot se contrata aparte de ProfitCOD: puedes tener solo uno de los dos o ambos, con la misma cuenta.</div></div>`;
+        <div class="wbp-sub">WhatBot se contrata aparte de ProfitCOD: puedes tener solo uno de los dos o ambos, con la misma cuenta. Se paga mes a mes y puedes cancelar cuando quieras.</div></div>`;
     }
+    if (mio) h += htmlUso(est.uso);
     if (!est.pagos_listos) {
-      h += `<div class="wbp-nota">${admin ? "Los pagos de WhatBot aún no están activos: añade tus claves en la pestaña <b>Stripe</b>." : "Los pagos de WhatBot aún no están disponibles. Vuelve a intentarlo más tarde."}</div>`;
-    }
-    if (!est.planes.length) {
-      return h + `<div class="wbp-caja wbp-vacio">${admin ? "Aún no has creado ningún plan. Créalo en la pestaña <b>Gestionar planes</b>." : "Aún no hay planes disponibles."}</div>`;
+      h += `<div class="wbp-nota">${admin ? "Los pagos de WhatBot aún no están activos: completa las claves y los dos Price ID en la pestaña <b>Stripe</b>." : "Los pagos de WhatBot aún no están disponibles. Vuelve a intentarlo más tarde."}</div>`;
     }
     h += `<div class="wbp-grid" style="margin-top:6px">${est.planes.map((p) => {
-      const mio = p.id === mioId;
-      const cinta = mio ? "Tu plan" : p.destacado ? "Recomendado" : "";
-      const boton = mio
+      const es = p.id === mio;
+      const dest = p.id === "ilimitado";
+      const cinta = es ? "Tu plan" : dest ? "Sin límites" : "";
+      const pend = sus && sus.plan_pendiente;
+      const boton = es && pend
+        ? `<button class="wbp-btn verde" data-contratar="${p.id}">Quedarme en ${esc(p.nombre)}</button>`
+        : pend && pend.id === p.id
+        ? `<button class="wbp-btn sec" disabled>Empieza el ${dia(sus.periodo_fin)}</button>`
+        : es
         ? (sus.cancela_al_final ? `<button class="wbp-btn verde" data-contratar="${p.id}">Reactivar plan</button>` : `<button class="wbp-btn sec" disabled>Plan actual</button>`)
-        : `<button class="wbp-btn ${p.destacado ? "" : "sec"}" data-contratar="${p.id}" ${est.pagos_listos ? "" : "disabled"}>${mioId ? "Cambiar a este plan" : "Contratar"}</button>`;
-      return `<div class="wbp-card ${mio ? "mio" : p.destacado ? "dest" : ""}">
+        : `<button class="wbp-btn ${dest ? "" : "sec"}" data-contratar="${p.id}" ${est.pagos_listos ? "" : "disabled"}>${mio ? "Cambiar a este plan" : "Contratar"}</button>`;
+      return `<div class="wbp-card ${es ? "mio" : dest ? "dest" : ""}">
         ${cinta ? `<div class="wbp-cinta">${cinta}</div>` : ""}
-        <div><div class="wbp-nom">${esc(p.nombre)}</div><div class="wbp-desc">${esc(p.descripcion)}</div></div>
-        <div class="wbp-precio">${euros(p.precio)} <small>${POR[p.intervalo] || ""}</small></div>
+        <div class="wbp-nom">${esc(p.nombre)}</div>
+        <div class="wbp-precio">${euros(p.precio)} <small>/mes</small></div>
         <ul class="wbp-car">${p.caracteristicas.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
         ${boton}
       </div>`;
     }).join("")}</div>
-    <div class="wbp-sub" style="text-align:center">Pago seguro con Stripe. Puedes cancelar cuando quieras desde “Gestionar suscripción”.</div>`;
+    <div class="wbp-sub" style="text-align:center">Un <b>chat nuevo</b> es cada cliente distinto con el que se abre conversación en el mes; da igual cuántos mensajes os enviéis.<br>Pago seguro con Stripe. Puedes cancelar cuando quieras desde “Gestionar suscripción”.</div>`;
     return h;
   }
 
   // ---------------- Administrador ----------------
-  function htmlGestion(planes) {
-    return `<div class="wbp-caja">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px">
-        <div><div class="wbp-tit">Planes de WhatBot</div><div class="wbp-sub">Lo que pongas aquí es lo que verán tus clientes en “Planes”. El producto y el precio se crean solos en Stripe.</div></div>
-        <button class="wbp-btn" data-nuevo>+ Nuevo plan</button>
-      </div>
-      ${planes.length ? `<table class="wbp-tabla"><thead><tr><th>Plan</th><th>Precio</th><th>Visible</th><th>Suscriptores</th><th style="text-align:right">Acciones</th></tr></thead><tbody>
-        ${planes.map((p) => `<tr>
-          <td><b>${esc(p.nombre)}</b>${p.destacado ? ' <span class="wbp-est ok" style="margin-left:6px">Recomendado</span>' : ""}<div class="wbp-sub">${esc(p.descripcion)}</div></td>
-          <td><b>${euros(p.precio)}</b> <span class="wbp-sub">${POR[p.intervalo] || ""}</span></td>
-          <td>${p.activo ? '<span class="wbp-est ok" style="margin:0">Sí</span>' : '<span class="wbp-est mal" style="margin:0">Oculto</span>'}</td>
-          <td>${p.suscriptores}</td>
-          <td><div class="wbp-acc">
-            <button class="wbt-acc" data-editar="${p.id}" title="Editar">${wbIco("editar")}</button>
-            <button class="wbt-acc rojo" data-borrar="${p.id}" title="Borrar">${wbIco("borrar")}</button></div></td>
-        </tr>`).join("")}</tbody></table>`
-      : `<div class="wbp-vacio">Aún no hay planes. Pulsa <b>+ Nuevo plan</b> para crear el primero.</div>`}
-    </div>`;
-  }
-
   function htmlSuscriptores(filas) {
     return `<div class="wbp-caja"><div class="wbp-tit">Suscriptores de WhatBot</div>
       <div class="wbp-sub" style="margin-bottom:10px">Clientes que han contratado un plan de WhatBot (independiente de su plan de ProfitCOD).</div>
-      ${filas.length ? `<table class="wbp-tabla"><thead><tr><th>Cliente</th><th>Plan</th><th>Estado</th><th>Renovación / fin</th></tr></thead><tbody>
+      ${filas.length ? `<table class="wbp-tabla"><thead><tr><th>Cliente</th><th>Plan</th><th>Estado</th><th>Chats nuevos este mes</th><th>Renovación / fin</th></tr></thead><tbody>
         ${filas.map((f) => { const [t, c] = ESTADOS[f.estado] || [f.estado || "—", "aviso"]; return `<tr>
-          <td>${esc(f.email)}</td><td>${esc(f.plan || "—")}</td>
-          <td><span class="wbp-est ${c}" style="margin:0">${esc(t)}</span>${f.cancela_al_final && f.estado !== "canceled" ? '<div class="wbp-sub">Cancela al final del periodo</div>' : ""}</td>
+          <td>${esc(f.email)}</td><td>${esc(f.plan)}</td>
+          <td><span class="wbp-est ${c}" style="margin:0">${esc(t)}</span>${f.cancela_al_final && f.estado !== "canceled" ? '<div class="wbp-sub">Cancela al final del mes</div>' : ""}</td>
+          <td><b>${f.chats.toLocaleString("es-ES")}</b>${f.limite ? ` <span class="wbp-sub">de ${f.limite}</span>` : ' <span class="wbp-sub">· ilimitados</span>'}</td>
           <td>${dia(f.periodo_fin)}</td></tr>`; }).join("")}</tbody></table>`
       : `<div class="wbp-vacio">Aún nadie ha contratado WhatBot.</div>`}</div>`;
   }
@@ -2389,70 +2384,35 @@ window.wbIco = (function () {
       <label class="wbp-campo">Clave publicable<input id="wbp-pk" placeholder="pk_live_…" value="${esc(c.stripe_public_key)}" autocomplete="off"></label>
       <label class="wbp-campo">Clave secreta<input id="wbp-sk" placeholder="sk_live_…" value="${esc(c.stripe_secret_key)}" autocomplete="off">
         <small>Stripe → Desarrolladores → Claves de API. Se guarda cifrada y nunca se vuelve a mostrar entera.</small></label>
-      <div class="wbp-campo">URL del webhook (pégala en Stripe)
-        <div class="wbp-copiar"><input id="wbp-url" readonly value="${esc(c.webhook_url)}"><button class="wbp-btn sec mini" data-copiar style="height:42px">Copiar</button></div>
+      <div class="wbp-sep"><div class="wbp-tit">Price ID de cada plan</div>
+        <div class="wbp-sub">En Stripe → Catálogo de productos, crea un producto por plan con un precio <b>recurrente mensual</b> y copia aquí su Price ID (empieza por <code>price_</code>).</div></div>
+      <div class="wbp-dos">
+        <label class="wbp-campo">Plan Básico · 9,99 €/mes<input id="wbp-pb" placeholder="price_…" value="${esc(c.stripe_price_basico)}" autocomplete="off"><small>Hasta 200 chats nuevos al mes.</small></label>
+        <label class="wbp-campo">Plan Ilimitado · 19,99 €/mes<input id="wbp-pi" placeholder="price_…" value="${esc(c.stripe_price_ilimitado)}" autocomplete="off"><small>Chats y mensajes ilimitados.</small></label>
+      </div>
+      <div class="wbp-campo wbp-sep">URL del webhook (pégala en Stripe)
+        <div class="wbp-copiar"><input id="wbp-url" readonly value="${esc(c.webhook_url)}"><button class="wbp-btn sec mini" data-copiar>Copiar</button></div>
         <ol class="wbp-pasos">
           <li>En Stripe ve a <b>Desarrolladores → Webhooks → Añadir destino</b>.</li>
-          <li>Pega esta URL y marca estos eventos: <code>checkout.session.completed</code> <code>customer.subscription.created</code> <code>customer.subscription.updated</code> <code>customer.subscription.deleted</code></li>
+          <li>Pega esta URL y marca estos eventos: <code>checkout.session.completed</code> <code>customer.subscription.created</code> <code>customer.subscription.updated</code> <code>customer.subscription.deleted</code> <code>invoice.payment_succeeded</code> <code>invoice.payment_failed</code></li>
           <li>Guarda y copia el <b>secreto de firma</b> (empieza por <code>whsec_</code>) en el campo de abajo.</li>
         </ol></div>
       <label class="wbp-campo">Secreto de firma del webhook<input id="wbp-wh" placeholder="whsec_…" value="${esc(c.stripe_webhook_secret)}" autocomplete="off"></label>
       <div class="wbp-nota azul">Para que tus clientes puedan cambiar la tarjeta, ver sus facturas o cancelar desde “Gestionar suscripción”, activa en Stripe el <b>Portal de clientes</b> (Configuración → Facturación → Portal de clientes).</div>
-      <div><button class="wbp-btn verde" data-guardar-stripe>Guardar claves</button></div>
+      <div><button class="wbp-btn verde" data-guardar-stripe>Guardar</button></div>
     </div>`;
-  }
-
-  function editorPlan(p, alGuardar) {
-    p = p || { nombre: "", descripcion: "", precio: "", intervalo: "month", caracteristicas: [], destacado: false, activo: true, orden: 0 };
-    const ov = document.createElement("div");
-    ov.className = "wbp-ov";
-    ov.innerHTML = `<div class="wbp-modal">
-      <div class="wbp-mh">${p.id ? "Editar plan" : "Nuevo plan"}<button data-cerrar>×</button></div>
-      <div class="wbp-mb"><div class="wbp-form">
-        <label class="wbp-campo">Nombre del plan *<input id="wbpe-nom" maxlength="60" placeholder="Ej.: Básico" value="${esc(p.nombre)}"></label>
-        <label class="wbp-campo">Precio (€) *<input id="wbpe-pre" inputmode="decimal" placeholder="Ej.: 29,99" value="${p.precio === "" ? "" : String(p.precio).replace(".", ",")}"></label>
-        <label class="wbp-campo">Cobro<select id="wbpe-int"><option value="month" ${p.intervalo === "month" ? "selected" : ""}>Mensual</option><option value="year" ${p.intervalo === "year" ? "selected" : ""}>Anual</option></select></label>
-        <label class="wbp-campo">Orden<input id="wbpe-ord" type="number" value="${p.orden || 0}"><small>Los planes se muestran de menor a mayor.</small></label>
-        <label class="wbp-campo todo">Descripción corta<input id="wbpe-desc" maxlength="200" placeholder="Ej.: Para tiendas que empiezan" value="${esc(p.descripcion)}"></label>
-        <label class="wbp-campo todo">Qué incluye<textarea id="wbpe-car" placeholder="Una línea por cada cosa que incluye&#10;Ej.: 1 número de WhatsApp&#10;Confirmación automática de pedidos">${esc(p.caracteristicas.join("\n"))}</textarea><small>Una línea por cada punto. Se muestran con un ✓ en la tarjeta del plan.</small></label>
-        <label class="wbp-chk todo"><input type="checkbox" id="wbpe-dest" ${p.destacado ? "checked" : ""}> Marcar como <b>Recomendado</b></label>
-        <label class="wbp-chk todo"><input type="checkbox" id="wbpe-act" ${p.activo ? "checked" : ""}> Visible para los clientes</label>
-        ${p.id && p.suscriptores ? `<div class="wbp-nota todo">Este plan tiene ${p.suscriptores} suscriptor(es). Si cambias el precio, ellos siguen pagando el precio anterior; el nuevo se aplica a quien contrate a partir de ahora.</div>` : ""}
-      </div></div>
-      <div class="wbp-mf"><button class="wbp-btn sec" data-cerrar>Cancelar</button><button class="wbp-btn" data-guardar>Guardar plan</button></div>
-    </div>`;
-    document.body.appendChild(ov);
-    const v = (id) => ov.querySelector(id);
-    ov.addEventListener("click", async (e) => {
-      if (e.target === ov || e.target.closest("[data-cerrar]")) return ov.remove();
-      const g = e.target.closest("[data-guardar]");
-      if (!g) return;
-      const datos = {
-        nombre: v("#wbpe-nom").value, precio: v("#wbpe-pre").value, intervalo: v("#wbpe-int").value, orden: v("#wbpe-ord").value,
-        descripcion: v("#wbpe-desc").value, caracteristicas: v("#wbpe-car").value, destacado: v("#wbpe-dest").checked, activo: v("#wbpe-act").checked,
-      };
-      g.disabled = true;
-      try {
-        await api(p.id ? "/admin/planes/" + p.id : "/admin/planes", { method: p.id ? "PUT" : "POST", body: JSON.stringify(datos) });
-        ov.remove();
-        aviso("Plan guardado", "Ya está actualizado en la lista de planes.");
-        alGuardar();
-      } catch (er) { g.disabled = false; aviso("No se pudo guardar", er.message, true); }
-    });
-    v("#wbpe-nom").focus();
   }
 
   // ---------------- Pantalla ----------------
   window.wbRenderPlan = function (box) {
     estilos();
-    if (window.wbTplEstilos) window.wbTplEstilos();
     const admin = typeof currentUser !== "undefined" && currentUser?.role === "Administrador";
     box.className = "card";
     box.style.padding = "0";
     box.style.border = "none";
     box.style.background = "transparent";
     let pestana = "planes";
-    let planesAdmin = [];
+    let estado = null;
 
     // Vuelta desde Stripe
     if (vueltaPago === "ok") aviso("✅ Pago completado", "Tu plan de WhatBot se activará en unos segundos.");
@@ -2461,7 +2421,6 @@ window.wbIco = (function () {
     box.innerHTML = `<div class="wbp">
       ${admin ? `<div class="wbp-tabs">
         <button class="wbp-tab on" data-tab="planes">Planes</button>
-        <button class="wbp-tab" data-tab="gestion">Gestionar planes</button>
         <button class="wbp-tab" data-tab="suscriptores">Suscriptores</button>
         <button class="wbp-tab" data-tab="stripe">Stripe</button></div>` : ""}
       <div id="wbp-cont"><div class="wbp-caja wbp-vacio">Cargando…</div></div></div>`;
@@ -2470,8 +2429,7 @@ window.wbIco = (function () {
     async function pintar() {
       box.querySelectorAll(".wbp-tab").forEach((t) => t.classList.toggle("on", t.dataset.tab === pestana));
       try {
-        if (pestana === "planes") cont.innerHTML = htmlPlanes(await api("/estado"), admin);
-        else if (pestana === "gestion") cont.innerHTML = htmlGestion(planesAdmin = await api("/admin/planes"));
+        if (pestana === "planes") cont.innerHTML = htmlPlanes(estado = await api("/estado"), admin);
         else if (pestana === "suscriptores") cont.innerHTML = htmlSuscriptores(await api("/admin/suscriptores"));
         else cont.innerHTML = htmlStripe(await api("/admin/config"));
       } catch (e) { cont.innerHTML = `<div class="wbp-caja wbp-vacio">No se pudo cargar: ${esc(e.message)}</div>`; }
@@ -2484,21 +2442,19 @@ window.wbIco = (function () {
 
       const con = e.target.closest("[data-contratar]");
       if (con) {
-        const est = await api("/estado").catch(() => null);
-        const p = est?.planes.find((x) => String(x.id) === con.dataset.contratar);
-        const act = est?.suscripcion?.activa && est.suscripcion.plan;
-        if (p && act && act.id !== p.id) {
-          const sube = p.precio > act.precio;
-          const msg = sube
-            ? `Vas a cambiar de ${act.nombre} a ${p.nombre} (${euros(p.precio)}${POR[p.intervalo]}).\n\nSe cobra ahora solo la diferencia de los días que quedan y el cambio es inmediato.`
-            : `Vas a cambiar de ${act.nombre} a ${p.nombre} (${euros(p.precio)}${POR[p.intervalo]}).\n\nAhora no se cobra ni se devuelve nada; desde la próxima renovación pagarás el precio nuevo.`;
+        const p = estado?.planes.find((x) => x.id === con.dataset.contratar);
+        const act = estado?.suscripcion?.activa && estado.suscripcion.plan;
+        if (p && act && act.id !== p.id && !estado.suscripcion.plan_pendiente) {
+          const msg = p.id === "ilimitado"
+            ? `Vas a cambiar de ${act.nombre} a ${p.nombre} (${euros(p.precio)}/mes).\n\nSe cobra ahora solo la diferencia de los días que quedan y el cambio es inmediato.`
+            : `Vas a cambiar de ${act.nombre} a ${p.nombre} (${euros(p.precio)}/mes).\n\nComo este mes ya está pagado, sigues con ${act.nombre} hasta el ${dia(estado.suscripcion.periodo_fin)}. Desde ese día pasas a ${p.nombre}: pagarás ${euros(p.precio)}/mes y tendrás hasta ${p.chats} chats nuevos al mes. Ahora no se cobra ni se devuelve nada.`;
           if (!confirm(msg)) return;
         }
         con.disabled = true;
         const txt = con.textContent;
         con.textContent = "Abriendo el pago…";
         try {
-          const r = await api("/suscribir", { method: "POST", body: JSON.stringify({ plan_id: con.dataset.contratar }) });
+          const r = await api("/suscribir", { method: "POST", body: JSON.stringify({ plan: con.dataset.contratar }) });
           if (r.url) { location.href = r.url; return; }
           aviso("Listo", r.msg || "Plan actualizado.");
           pintar();
@@ -2514,21 +2470,6 @@ window.wbIco = (function () {
         return;
       }
 
-      if (e.target.closest("[data-nuevo]")) return editorPlan(null, pintar);
-      const ed = e.target.closest("[data-editar]");
-      if (ed) return editorPlan(planesAdmin.find((p) => String(p.id) === ed.dataset.editar), pintar);
-      const bo = e.target.closest("[data-borrar]");
-      if (bo) {
-        const p = planesAdmin.find((x) => String(x.id) === bo.dataset.borrar);
-        if (!p || !confirm(p.suscriptores ? `“${p.nombre}” tiene suscriptores: no se borra, se ocultará para que nadie más lo contrate. ¿Seguir?` : `¿Borrar el plan “${p.nombre}”?`)) return;
-        try {
-          const r = await api("/admin/planes/" + p.id, { method: "DELETE" });
-          aviso(r.ocultado ? "Plan ocultado" : "Plan borrado", r.ocultado ? "Quien ya lo tiene lo conserva." : "Ya no aparece en la lista.");
-          pintar();
-        } catch (er) { aviso("No se pudo borrar", er.message, true); }
-        return;
-      }
-
       if (e.target.closest("[data-copiar]")) {
         const i = cont.querySelector("#wbp-url");
         navigator.clipboard?.writeText(i.value).then(() => aviso("Copiada", "Pégala en Stripe como URL del webhook."), () => { i.select(); document.execCommand("copy"); });
@@ -2537,11 +2478,12 @@ window.wbIco = (function () {
       const gs = e.target.closest("[data-guardar-stripe]");
       if (gs) {
         gs.disabled = true;
+        const v = (id) => cont.querySelector(id).value;
         try {
           await api("/admin/config", { method: "PUT", body: JSON.stringify({
-            stripe_public_key: cont.querySelector("#wbp-pk").value, stripe_secret_key: cont.querySelector("#wbp-sk").value,
-            stripe_webhook_secret: cont.querySelector("#wbp-wh").value }) });
-          aviso("Claves guardadas", "Stripe de WhatBot configurado.");
+            stripe_public_key: v("#wbp-pk"), stripe_secret_key: v("#wbp-sk"), stripe_webhook_secret: v("#wbp-wh"),
+            stripe_price_basico: v("#wbp-pb"), stripe_price_ilimitado: v("#wbp-pi") }) });
+          aviso("Guardado", "Stripe de WhatBot configurado.");
           pintar();
         } catch (er) { gs.disabled = false; aviso("No se pudo guardar", er.message, true); }
       }
