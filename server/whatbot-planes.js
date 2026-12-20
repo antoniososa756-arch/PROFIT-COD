@@ -377,19 +377,6 @@ router.put("/admin/config", soloAdmin, async (req, res) => {
   } catch (e) { fallo(res, e); }
 });
 
-router.get("/admin/suscriptores", soloAdmin, async (req, res) => {
-  try {
-    await ensureTablas();
-    await require("./whatbot").ensureTablas();
-    const filas = await db.all(`SELECT s.user_id, u.email, s.plan, s.estado, s.periodo_inicio, s.periodo_fin, s.cancela_al_final,
-        (SELECT COUNT(*) FROM wa_contactos c WHERE c.user_id = s.user_id
-           AND c.created_at >= to_char(COALESCE(s.periodo_inicio, date_trunc('month', now())) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')) AS chats
-      FROM wa_suscripciones s JOIN users u ON u.id = s.user_id
-      WHERE s.stripe_subscription_id IS NOT NULL ORDER BY s.updated_at DESC LIMIT 500`);
-    res.json(filas.map((f) => ({ ...f, plan: PLANES[f.plan]?.nombre || "—", limite: PLANES[f.plan]?.chats ?? null, chats: Number(f.chats || 0) })));
-  } catch (e) { fallo(res, e); }
-});
-
 // Gestión de clientes de WhatBot: todas las cuentas con su plan de WhatBot y sus
 // chats nuevos del mes. Las de apoyo no tienen plan propio (usan el de su creador).
 router.get("/admin/cuentas", soloAdmin, async (req, res) => {

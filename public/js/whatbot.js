@@ -2393,18 +2393,6 @@ window.wbIco = (function () {
   }
 
   // ---------------- Administrador ----------------
-  function htmlSuscriptores(filas) {
-    return `<div class="wbp-caja"><div class="wbp-tit">Suscriptores de WhatBot</div>
-      <div class="wbp-sub" style="margin-bottom:10px">Clientes que han contratado un plan de WhatBot (independiente de su plan de ProfitCOD).</div>
-      ${filas.length ? `<table class="wbp-tabla"><thead><tr><th>Cliente</th><th>Plan</th><th>Estado</th><th>Chats nuevos este mes</th><th>Renovación / fin</th></tr></thead><tbody>
-        ${filas.map((f) => { const [t, c] = ESTADOS[f.estado] || [f.estado || "—", "aviso"]; return `<tr>
-          <td>${esc(f.email)}</td><td>${esc(f.plan)}</td>
-          <td><span class="wbp-est ${c}" style="margin:0">${esc(t)}</span>${f.cancela_al_final && f.estado !== "canceled" ? '<div class="wbp-sub">Cancela al final del mes</div>' : ""}</td>
-          <td><b>${f.chats.toLocaleString("es-ES")}</b>${f.limite ? ` <span class="wbp-sub">de ${f.limite}</span>` : ' <span class="wbp-sub">· ilimitados</span>'}</td>
-          <td>${dia(f.periodo_fin)}</td></tr>`; }).join("")}</tbody></table>`
-      : `<div class="wbp-vacio">Aún nadie ha contratado WhatBot.</div>`}</div>`;
-  }
-
   function htmlStripe(c) {
     return `<div class="wbp-caja" style="display:flex;flex-direction:column;gap:18px;max-width:820px">
       <div><div class="wbp-tit">Claves de Stripe de WhatBot ${c.modo ? `<span class="wbp-modo ${c.modo}">${c.modo === "live" ? "Modo real" : "Modo prueba"}</span>` : ""}</div>
@@ -2505,7 +2493,6 @@ window.wbIco = (function () {
     box.innerHTML = `<div class="wbp">
       ${admin ? `<div class="wbp-tabs">
         <button class="wbp-tab on" data-tab="planes">Planes</button>
-        <button class="wbp-tab" data-tab="suscriptores">Suscriptores</button>
         <button class="wbp-tab" data-tab="stripe">Stripe</button></div>` : ""}
       <div id="wbp-cont"><div class="wbp-caja wbp-vacio">Cargando…</div></div></div>`;
     const cont = box.querySelector("#wbp-cont");
@@ -2514,7 +2501,6 @@ window.wbIco = (function () {
       box.querySelectorAll(".wbp-tab").forEach((t) => t.classList.toggle("on", t.dataset.tab === pestana));
       try {
         if (pestana === "planes") cont.innerHTML = htmlPlanes(estado = await api("/estado"), admin);
-        else if (pestana === "suscriptores") cont.innerHTML = htmlSuscriptores(await api("/admin/suscriptores"));
         else cont.innerHTML = htmlStripe(await api("/admin/config"));
       } catch (e) { cont.innerHTML = `<div class="wbp-caja wbp-vacio">No se pudo cargar: ${esc(e.message)}</div>`; }
     }
