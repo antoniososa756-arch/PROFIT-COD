@@ -390,6 +390,28 @@ router.get("/admin/suscriptores", soloAdmin, async (req, res) => {
   } catch (e) { fallo(res, e); }
 });
 
+// Gestión de clientes de WhatBot: todas las cuentas con su plan de WhatBot y sus
+// chats nuevos del mes. Las de apoyo no tienen plan propio (usan el de su creador).
+router.get("/admin/cuentas", soloAdmin, async (req, res) => {
+  try {
+    await ensureTablas();
+    await require("./whatbot").ensureTablas();
+    const filas = await db.all(`SELECT u.id, u.email, u.role, u.active, u.parent_user_id, pu.email AS creador,
+        s.plan, s.estado, s.periodo_fin, s.cancela_al_final, s.plan_pendiente,
+        (SELECT COUNT(*) FROM wa_contactos c WHERE c.user_id = u.id
+           AND c.created_at >= to_char(COALESCE(CASE WHEN s.estado IN ('active','trialing') THEN s.periodo_inicio END, date_trunc('month', now())) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')) AS chats
+      FROM users u LEFT JOIN users pu ON pu.id = u.parent_user_id
+      LEFT JOIN wa_suscripciones s ON s.user_id = u.id AND s.stripe_subscription_id IS NOT NULL
+      ORDER BY u.id DESC`);
+    res.json(filas.map((f) => ({
+      id: f.id, email: f.email, role: f.role, active: f.active, creador: f.creador || null,
+      plan: PLANES[f.plan] ? f.plan : null, estado: f.estado || null, activa: vigente(f),
+      periodo_fin: f.periodo_fin, cancela_al_final: !!f.cancela_al_final, plan_pendiente: PLANES[f.plan_pendiente] ? f.plan_pendiente : null,
+      chats: Number(f.chats || 0), limite: vigente(f) && PLANES[f.plan] ? PLANES[f.plan].chats : null,
+    })));
+  } catch (e) { fallo(res, e); }
+});
+
 // ---------------- Webhook de Stripe (sin auth; firmado) ----------------
 async function webhook(req, res) {
   let evento;

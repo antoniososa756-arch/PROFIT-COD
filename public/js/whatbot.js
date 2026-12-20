@@ -2431,6 +2431,61 @@ window.wbIco = (function () {
     </div>`;
   }
 
+  // ---------------- Gestión de clientes (admin) ----------------
+  // Las mismas cuentas que en ProfitCOD, pero con su plan de WhatBot. Sin días
+  // gratis (WhatBot no tiene prueba) ni permisos (en WhatBot el acceso es completo).
+  const NOMBRE_PLAN = { basico: "Básico", ilimitado: "Ilimitado" };
+  const COLOR_PLAN = { basico: "#22c55e", ilimitado: "#0ea5e9" };
+  const seccionDe = (u) => (u.role !== "cliente" ? "otros" : u.activa && u.plan ? u.plan : "sin_plan");
+  const pildora = (txt, color) => `<span style="display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;color:${color};background:${color}1f;border:1px solid ${color}55;white-space:nowrap">${txt}</span>`;
+  function planDe(u) {
+    if (u.role === "admin") return `<span class="wbp-sub">No paga</span>`;
+    if (u.role === "apoyo") return `<span class="wbp-sub">Usa el plan de ${esc(u.creador || "su creador")}</span>`;
+    if (!u.activa || !u.plan) return `<div style="display:flex">${pildora(u.estado === "past_due" ? "Pago fallido" : "Sin plan", u.estado === "past_due" ? "#ef4444" : "#6b7280")}</div>`;
+    const extra = u.plan_pendiente ? `Pasa a ${NOMBRE_PLAN[u.plan_pendiente]} el ${dia(u.periodo_fin)}`
+      : u.cancela_al_final ? `Cancela el ${dia(u.periodo_fin)}` : `Renueva el ${dia(u.periodo_fin)}`;
+    return `<div style="display:flex;flex-direction:column;align-items:flex-start;gap:2px">${pildora(NOMBRE_PLAN[u.plan], COLOR_PLAN[u.plan])}<span style="font-size:10.5px;color:#9ca3af">${extra}</span></div>`;
+  }
+  const COLS = "grid-template-columns:2fr 1fr 1.6fr 1.6fr 1fr .6fr .8fr;";
+  function filaCuenta(u) {
+    const chats = u.role === "cliente" ? `<b>${u.chats.toLocaleString("es-ES")}</b>${u.limite ? `&nbsp;<span class="wbp-sub">de ${u.limite}</span>` : u.activa ? `&nbsp;<span class="wbp-sub">· ilimitados</span>` : ""}` : `<span class="wbp-sub">—</span>`;
+    return `<div class="client-row" style="${COLS}">
+      <div style="font-size:13px;word-break:break-all">${esc(u.email)}</div>
+      <div class="password-cell"><span>••••••••</span><button class="reset-icon" onclick="resetPassword('${u.id}')" title="Generar nueva contraseña"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
+      <div>${u.role === "admin" ? "Administrador" : u.role === "apoyo" ? "Apoyo" : "Cliente"}</div>
+      <div>${planDe(u)}</div>
+      <div>${chats}</div>
+      <div class="view-eye" onclick="viewClient('${u.id}')" title="Entrar como esta cuenta"><svg viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg></div>
+      ${u.role !== "admin" ? `<div><label class="user-switch"><input type="checkbox" ${u.active !== 0 ? "checked" : ""} onchange="toggleUserStatus('${u.id}', this.checked)"><span class="user-slider"></span></label></div>` : `<div style="color:#a1a1a1;font-size:12px;text-align:center">—</div>`}
+    </div>`;
+  }
+  window.wbRenderClientes = async function (box) {
+    estilos();
+    box.className = "card";
+    box.innerHTML = `<div id="wbc-cards" class="clientes-plan-cards"></div>
+      <div class="client-table"><div class="client-row client-head" style="${COLS}"><div>Email</div><div>Contraseña</div><div>Rol</div><div>Plan de WhatBot</div><div>Chats nuevos este mes</div><div>Ver</div><div>Estado</div></div>
+      <div id="wbc-tabla"><div style="padding:18px;color:#a1a1a1;font-size:13px;text-align:center">Cargando…</div></div></div>`;
+    let cuentas;
+    try { cuentas = await api("/admin/cuentas"); }
+    catch (e) { box.querySelector("#wbc-tabla").innerHTML = `<div style="padding:18px;color:#dc2626">No se pudo cargar: ${esc(e.message)}</div>`; return; }
+    const SECC = [
+      { key: "todos", name: "Todos", color: "#e3e3e3" },
+      { key: "basico", name: "Básico", color: COLOR_PLAN.basico },
+      { key: "ilimitado", name: "Ilimitado", color: COLOR_PLAN.ilimitado },
+      { key: "sin_plan", name: "Sin plan", color: "#6b6b6b" },
+    ];
+    let sel = "todos";
+    const pintar = () => {
+      box.querySelector("#wbc-cards").innerHTML = SECC.map((x) => `<div class="clientes-plan-card${x.key === sel ? " active" : ""}" style="--plan-color:${x.color}" data-sec="${x.key}">
+        <div class="clientes-plan-card-name">${x.name}</div><div class="clientes-plan-card-num">${x.key === "todos" ? cuentas.length : cuentas.filter((u) => seccionDe(u) === x.key).length}</div></div>`).join("");
+      const lista = sel === "todos" ? cuentas : cuentas.filter((u) => seccionDe(u) === sel);
+      box.querySelector("#wbc-tabla").innerHTML = lista.length ? lista.map(filaCuenta).join("")
+        : `<div style="padding:18px;color:#a1a1a1;font-size:13px;text-align:center">No hay cuentas en esta sección</div>`;
+    };
+    box.querySelector("#wbc-cards").addEventListener("click", (e) => { const c = e.target.closest("[data-sec]"); if (c) { sel = c.dataset.sec; pintar(); } });
+    pintar();
+  };
+
   // ---------------- Pantalla ----------------
   window.wbRenderPlan = function (box) {
     estilos();

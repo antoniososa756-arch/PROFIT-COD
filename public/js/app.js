@@ -1149,7 +1149,7 @@ function loadApp(section) {
         ${currentUser.role === "Administrador" || currentUser.role === "Cliente" ? `
         <div class="divider"></div>
         <div class="menu-item" data-wb="cuentas">➕ Crear cuenta</div>
-        ${currentUser.role === "Cliente" ? '<div class="menu-item" data-wb="equipo">👥 Mi equipo</div>' : ""}` : ""}
+        ${currentUser.role === "Cliente" ? '<div class="menu-item" data-wb="equipo">👥 Mi equipo</div>' : '<div class="menu-item" data-wb="clientes">👥 Gestión de clientes</div>'}` : ""}
         ${currentUser.role !== "Apoyo" ? `
         <div class="divider"></div>
         <div class="menu-item" data-wb="plan">
@@ -2840,6 +2840,7 @@ const WB_SECCIONES = {
   automatizaciones: { titulo: "Automatizaciones", sub: "Mensajes automáticos según el estado del pedido" },
   plan:          { titulo: "Plan de facturación", sub: "Tu plan de WhatBot" },
   // Pantallas compartidas con ProfitCOD (mismas cuentas, mismos datos): se pintan con setSection
+  clientes:      { titulo: "Gestión de clientes", sub: "Cuentas y su plan de WhatBot" },
   cuentas:       { titulo: "Crear cuenta",        sub: "Alta de nueva cuenta", profit: "crear-cliente" },
   equipo:        { titulo: "Mi equipo",           sub: "Gestiona las cuentas de apoyo de tu equipo", profit: "mi-equipo" },
 };
@@ -2870,6 +2871,7 @@ async function abrirWhatbot(sec, sub) {
   if (!WB_SECCIONES[sec]) sec = "chat";
   // Las cuentas de apoyo nunca ven el plan de facturación
   if (currentUser?.role === "Apoyo" && sec === "plan") sec = "chat";
+  if (sec === "clientes" && currentUser?.role !== "Administrador") sec = "chat";
   // Sin plan de WhatBot: el cliente solo puede ir a elegir plan; su cuenta de apoyo queda bloqueada
   const bloqueado = !acc.ok && currentUser?.role === "Apoyo";
   if (!acc.ok && !bloqueado && sec !== "plan") {
@@ -2894,7 +2896,7 @@ async function abrirWhatbot(sec, sub) {
   if (s) s.textContent = info.sub;
   if (c) c.textContent = info.titulo;
   const box = document.getElementById("cardBox");
-  const RENDER_WB = { chat: window.wbRenderChat, integraciones: window.wbRenderIntegraciones, automatizaciones: window.wbRenderAutomatizaciones, plan: window.wbRenderPlan };
+  const RENDER_WB = { chat: window.wbRenderChat, integraciones: window.wbRenderIntegraciones, automatizaciones: window.wbRenderAutomatizaciones, plan: window.wbRenderPlan, clientes: window.wbRenderClientes };
   if (box && bloqueado) {
     uiEntrada(box);
     limpiarCajaWhatbot(box);
