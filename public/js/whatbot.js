@@ -1731,6 +1731,7 @@ window.wbIco = (function () {
       .wbf-fila{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:8px;padding:10px 0;border-bottom:1px dashed #e5e7eb}
       .wbf-fila:last-child{border-bottom:none}
       .wbf-et{grid-column:1/-1;font-size:11.5px;font-weight:800;letter-spacing:.3px;text-transform:uppercase;color:#16a34a}
+      .wbf-lab{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:#4b5563}
       .wbf-et.tel{color:#ea580c}.wbf-et.bot{color:#2563eb}
       .wbf-res{grid-column:1/-1;font-size:12px;color:#6b7280}.wbf-res b{color:#111827}.wbf-res .mal{color:#b45309}
       .wbf-regla{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr) minmax(0,1fr) 22px 30px;gap:8px;align-items:center}
@@ -1775,7 +1776,8 @@ window.wbIco = (function () {
       box.innerHTML = `<div class="wbf"><table><thead><tr><th>Fecha</th><th>Pedido</th><th>Teléfono</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>${filas.map((x) => {
         const k = x.estado === "enviado" && ["delivered", "read", "failed"].includes(x.mestado) ? x.mestado : x.estado;
         const e = ESTADO_ENVIO[k] || [k, "#6b7280", "#f3f4f6"];
-        const det = x.estado === "pendiente" ? "Se enviará el " + new Date(x.enviar_at).toLocaleString("es-ES") : x.motivo || x.merror || "";
+        const acc = Object.values(JSON.parse(x.acciones || "{}")).join(" · ");
+        const det = [x.estado === "pendiente" ? "Se enviará el " + new Date(x.enviar_at).toLocaleString("es-ES") : x.motivo || x.merror || "", acc].filter(Boolean).join(" · ");
         return `<tr><td style="white-space:nowrap">${esc(new Date(x.created_at).toLocaleString("es-ES"))}</td><td><b>${esc(x.pedido || "—")}</b></td>
           <td style="white-space:nowrap">${x.telefono ? "+" + esc(x.telefono) : "—"}</td><td><span class="wbt-pill" style="color:${e[1]};background:${e[2]}">${esc(e[0])}</span></td>
           <td style="font-size:12.5px;color:#6b7280">${esc(det)}</td></tr>`;
@@ -1795,6 +1797,7 @@ window.wbIco = (function () {
       [f, datos, respuestas] = await Promise.all([api("/flujos/" + id), api("/templates"), api("/respuestas").catch((e) => { errorResp = e.message; return []; })]);
     } catch (er) { ov.remove(); return aviso("Error", er.message, true); }
     const cfg = f.config;
+    const btn = (i) => { const v = cfg.botones[i]; return (cfg.botones[i] = v && typeof v === "object" ? v : { respuesta: Number(v) || 0, accion: "", etiqueta: "" }); };
     for (const m of [cfg.telefono, ...Object.values(cfg.vars)]) m._fijo = !m.ruta && !!m.fijo;
     let muestra = f.muestra, vista = null, origen = "real", esperando = null, guardado = !nuevo;
 
@@ -1910,15 +1913,22 @@ window.wbIco = (function () {
                 ${fila("telefono", "📞 Teléfono *", "tel", false, false)}
                 ${vars.map((v) => fila("var:" + v, "# Variable: " + esc(v) + " *", "")).join("")}
                 ${!t ? '<div class="wbf-res" style="padding:8px 0">Elige un template para ver sus variables.</div>' : !vars.length ? '<div class="wbf-res" style="padding:8px 0">Este template no tiene variables.</div>' : ""}
-                ${bots.map((b) => `<div class="wbf-fila"><div class="wbf-et bot">👆 Botón: ${esc(b.text)}</div>
-                  <div style="grid-column:1/-1;display:flex;gap:8px"><select class="wbt-in" data-boton="${b.i}">
+                ${bots.map((b) => { const o = btn(b.i); return `<div class="wbf-fila"><div class="wbf-et bot">👆 Botón: ${esc(b.text)}</div>
+                  <label class="wbf-lab">Respuesta automática<span style="display:flex;gap:8px"><select class="wbt-in" data-boton="${b.i}">
                     <option value="">— Selecciona una respuesta automática —</option>
-                    ${respuestas.map((r) => `<option value="${r.id}" ${Number(cfg.botones[b.i]) === r.id ? "selected" : ""}>💬 ${esc(r.titulo)}</option>`).join("")}</select>
-                    <button class="wbt-b" data-recargar-resp title="Actualizar la lista de respuestas automáticas" style="flex-shrink:0">↻</button></div>
+                    ${respuestas.map((r) => `<option value="${r.id}" ${o.respuesta === r.id ? "selected" : ""}>💬 ${esc(r.titulo)}</option>`).join("")}</select>
+                    <button class="wbt-b" data-recargar-resp title="Actualizar la lista de respuestas automáticas" style="flex-shrink:0">↻</button></span></label>
+                  <label class="wbf-lab">Acción en Shopify<select class="wbt-in" data-baccion="${b.i}">
+                    <option value="">Ninguna</option>
+                    <option value="etiqueta" ${o.accion === "etiqueta" ? "selected" : ""}>🏷️ ${esc(b.text)} (shopify-order-tag-update)</option>
+                    <option value="cancelar" ${o.accion === "cancelar" ? "selected" : ""}>❌ ${esc(b.text)} (shopify-order-cancel)</option></select></label>
+                  ${o.accion === "etiqueta" ? `<label class="wbf-lab" style="grid-column:1/-1">Etiqueta que se añadirá al pedido en Shopify *<input class="wbt-in" data-betiqueta="${b.i}" value="${esc(o.etiqueta)}" maxlength="40" placeholder="Ej.: CONFIRMADO"></label>` : ""}
                   <div class="wbf-res" style="grid-column:1/-1">${errorResp ? `<span class="mal">⚠️ No se pudieron cargar las respuestas automáticas: ${esc(errorResp)}</span>`
                     : !respuestas.length ? '<span class="mal">Aún no tienes respuestas automáticas. Créala en la pestaña <b>Respuestas automáticas</b> y pulsa ↻.</span>'
-                    : !Number(cfg.botones[b.i]) ? '<span class="mal">Recuerda que debes seleccionar una respuesta automática para darle una función real a tu botón.</span>'
-                    : "Cuando el cliente pulse este botón, el bot le enviará esta respuesta automática."}</div></div>`).join("")}
+                    : !o.respuesta ? '<span class="mal">Recuerda que debes seleccionar una respuesta automática para darle una función real a tu botón.</span>'
+                    : "Cuando el cliente pulse este botón, el bot le enviará esta respuesta automática."}
+                    ${o.accion === "etiqueta" ? `<br>🏷️ Además, se añadirá la etiqueta <b>${esc(o.etiqueta || "…")}</b> al pedido en Shopify (las etiquetas que ya tenga se mantienen).`
+                    : o.accion === "cancelar" ? "<br>❌ Además, se cancelará el pedido en Shopify (se repone el stock, sin reembolso ni aviso al cliente). Shopify no deja cancelar pedidos ya preparados o enviados." : ""}</div></div>`; }).join("")}
               </div>
             </div>
 
@@ -1987,7 +1997,7 @@ window.wbIco = (function () {
       const vars = {};
       for (const v of varsDe(tpl())) vars[v] = limpio(cfg.vars[v] || VACIO());
       const bots = {};
-      for (const b of botonesDe(tpl())) if (cfg.botones[b.i]) bots[b.i] = cfg.botones[b.i];
+      for (const b of botonesDe(tpl())) { const o = btn(b.i); if (o.respuesta || o.accion) bots[b.i] = o; }
       return { telefono: limpio(cfg.telefono), vars, botones: bots, espera: cfg.espera, reglas: cfg.reglas };
     };
     let tv = null;
@@ -2081,6 +2091,8 @@ window.wbIco = (function () {
         if (f.activo && !cfg.telefono.ruta) return aviso("Falta el teléfono", "Elige de qué campo sale el teléfono del cliente.", true);
         const sinAsignar = varsDe(t).filter((v) => { const m = cfg.vars[v]; return !m || (m._fijo ? !String(m.fijo || "").trim() : !m.ruta); });
         if (f.activo && sinAsignar.length) return aviso("Faltan variables", "Asigna: " + sinAsignar.map((v) => "{{" + v + "}}").join(", "), true);
+        const sinEtiqueta = botonesDe(t).find((x) => btn(x.i).accion === "etiqueta" && !btn(x.i).etiqueta.trim());
+        if (sinEtiqueta) return aviso("Falta la etiqueta", `Escribe la etiqueta que se pondrá en Shopify al pulsar “${sinEtiqueta.text}”.`, true);
         const b = el.closest("[data-guardar]");
         b.disabled = true; b.textContent = "Guardando…";
         try {
@@ -2109,7 +2121,8 @@ window.wbIco = (function () {
         else if (el.matches("[data-lsep]")) { m.sep = el.value; recordarCabecera(); pintar(); }
         return recalcular(true);
       }
-      if (el.matches("[data-boton]")) { const n = Number(el.value); if (n) cfg.botones[el.dataset.boton] = n; else delete cfg.botones[el.dataset.boton]; recordarCabecera(); return pintar(); }
+      if (el.matches("[data-boton]")) { btn(el.dataset.boton).respuesta = Number(el.value) || 0; recordarCabecera(); return pintar(); }
+      if (el.matches("[data-baccion]")) { btn(el.dataset.baccion).accion = el.value; recordarCabecera(); pintar(); const e2 = ov.querySelector(`[data-betiqueta="${el.dataset.baccion}"]`); if (e2) e2.focus(); return; }
       const rg = el.closest("[data-regla-i]");
       if (rg) {
         const r = cfg.reglas.lista[Number(rg.dataset.reglaI)];
@@ -2122,6 +2135,7 @@ window.wbIco = (function () {
       const el = e.target;
       if (el.id === "wbf-espera") cfg.espera = Math.max(0, Math.min(10080, Math.round(Number(el.value) || 0)));
       else if (el.matches("[data-fijo]")) { mapaDe(el.closest("[data-mapa]").dataset.mapa).fijo = el.value; recalcular(); }
+      else if (el.matches("[data-betiqueta]")) btn(el.dataset.betiqueta).etiqueta = el.value;
       else if (el.matches("[data-rvalor]")) { cfg.reglas.lista[Number(el.closest("[data-regla-i]").dataset.reglaI)].valor = el.value; recalcular(); }
     });
   }

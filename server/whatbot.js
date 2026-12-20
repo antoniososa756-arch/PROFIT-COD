@@ -145,6 +145,8 @@ async function ensureTablas() {
     UNIQUE (flujo_id, clave)
   )`);
   await db.run(`CREATE INDEX IF NOT EXISTS wa_flujo_envios_cola_idx ON wa_flujo_envios (estado, enviar_at)`);
+  await db.run(`ALTER TABLE wa_flujo_envios ADD COLUMN IF NOT EXISTS shop_domain TEXT`);
+  await db.run(`ALTER TABLE wa_flujo_envios ADD COLUMN IF NOT EXISTS acciones TEXT`);
   tablasListas = true;
 }
 
@@ -330,10 +332,74 @@ async function enviarBloques(con, cid, waId, resp) {
   }
 }
 
+// ---------------- Acciones en Shopify de los botones de los flujos ----------------
+const SHOPIFY_API = "2024-10";
+async function tiendaShopify(userId, dominio, orderId) {
+  let dom = dominio;
+  if (!dom) {
+    // Sin cabecera de Shopify (JSON pegado a mano): buscar el pedido en ProfitCOD
+    const o = await db.get(
+      `SELECT COALESCE(o.shop_domain, s.shop_domain) AS d FROM orders o JOIN shops s ON s.id = o.shop_id
+       WHERE o.order_id::text = ? AND s.user_id = ? LIMIT 1`, [String(orderId), userId]).catch(() => null);
+    dom = o && o.d;
+  }
+  if (!dom) throw new Error("No se sabe de qué tienda es el pedido");
+  const t = await db.get(`SELECT shop_domain, access_token FROM shops WHERE shop_domain = ? AND user_id = ? AND COALESCE(status, '') <> 'deleted' LIMIT 1`, [dom, userId]);
+  if (!t || !t.access_token) throw new Error(`La tienda ${dom} no está conectada a ProfitCOD`);
+  return t;
+}
+async function shopifyFetch(t, ruta, cuerpo) {
+  const r = await fetch(`https://${t.shop_domain}/admin/api/${SHOPIFY_API}/${ruta}`, {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": t.access_token },
+    body: JSON.stringify(cuerpo), signal: AbortSignal.timeout(20000) });
+  const txt = await r.text();
+  let j = {}; try { j = JSON.parse(txt); } catch (_) {}
+  if (!r.ok) {
+    const e = typeof j.errors === "string" ? j.errors : j.error || Object.values(j.errors || {}).flat().join(", ");
+    throw new Error(/fulfill/i.test(e) ? "el pedido ya está preparado o enviado y Shopify no deja cancelarlo" : `Shopify respondió ${r.status}${e ? ": " + e : ""}`);
+  }
+  return j;
+}
+async function accionShopify(envio, userId, b, i) {
+  const hechas = JSON.parse(envio.acciones || "{}");
+  if (hechas[i] && !String(hechas[i]).startsWith("⚠️")) return; // ya se hizo (el cliente puede pulsar varias veces)
+  try {
+    const t = await tiendaShopify(userId, envio.shop_domain, envio.clave);
+    if (b.accion === "etiqueta") {
+      const j = await shopifyFetch(t, "graphql.json", { query: "mutation($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, tags: $tags) { userErrors { message } } }",
+        variables: { id: "gid://shopify/Order/" + envio.clave, tags: [b.etiqueta] } });
+      const err = (j.errors && j.errors[0] && j.errors[0].message) || j.data?.tagsAdd?.userErrors?.[0]?.message;
+      if (err) throw new Error(err);
+      hechas[i] = `🏷️ Etiqueta "${b.etiqueta}" añadida en Shopify`;
+    } else if (b.accion === "cancelar") {
+      await shopifyFetch(t, `orders/${encodeURIComponent(envio.clave)}/cancel.json`, { reason: "customer", email: false, restock: true });
+      hechas[i] = "❌ Pedido cancelado en Shopify";
+    }
+  } catch (e) {
+    hechas[i] = "⚠️ " + (b.accion === "cancelar" ? "No se pudo cancelar: " : "No se pudo poner la etiqueta: ") + e.message;
+    console.error("[whatbot] accion shopify:", e.message);
+  }
+  await db.run(`UPDATE wa_flujo_envios SET acciones = ? WHERE id = ?`, [JSON.stringify(hechas), envio.id]);
+}
+// Boton de un template enviado por un flujo (payload wbf_<envio>_<boton>)
+async function botonDeFlujo(con, m) {
+  const payload = m.button?.payload || m.interactive?.button_reply?.id || "";
+  const x = /^wbf_(\d+)_(\d+)$/.exec(payload);
+  if (!x) return null;
+  const envio = await db.get(`SELECT * FROM wa_flujo_envios WHERE id = ? AND user_id = ?`, [Number(x[1]), con.user_id]);
+  const f = envio && await db.get(`SELECT config FROM wa_flujos WHERE id = ?`, [envio.flujo_id]);
+  if (!f) return null;
+  const b = limpiarConfig(JSON.parse(f.config || "{}")).botones[x[2]];
+  if (!b) return null;
+  if (b.accion) await accionShopify(envio, con.user_id, b, x[2]);
+  return { respuesta: b.respuesta ? await db.get(`SELECT * FROM wa_respuestas WHERE id = ? AND user_id = ?`, [b.respuesta, con.user_id]) : null };
+}
+
 async function responderAutomatico(con, cid, waId, m) {
+  const boton = await botonDeFlujo(con, m); // la accion en Shopify se hace aunque el bot este en pausa
   const ct = await db.get(`SELECT bot_pausado FROM wa_contactos WHERE id = ?`, [cid]);
   if (ct && ct.bot_pausado) return;
-  const resp = await buscarRespuesta(con.user_id, m);
+  const resp = (boton && boton.respuesta) || await buscarRespuesta(con.user_id, m);
   if (!resp) return;
   const conCompleta = await db.get(`SELECT * FROM wa_conexiones WHERE id = ?`, [con.id]);
   await enviarBloques(conCompleta, cid, waId, resp);
@@ -900,8 +966,8 @@ async function templateDe(con, token, nombre, idioma) {
 }
 
 // Envia un template aprobado a un contacto y lo deja en el chat.
-// valores: { variable: texto }. botones: { indice: id de respuesta automatica }.
-async function enviarTemplate(con, ct, nombre, idioma, valores, { por, botones, relleno } = {}) {
+// valores: { variable: texto }. payloads: { indice del boton: payload que nos devuelve Meta al pulsarlo }.
+async function enviarTemplate(con, ct, nombre, idioma, valores, { por, payloads, relleno } = {}) {
   const err = (m, s = 400) => { const e = new Error(m); e.status = s; return e; };
   const token = descifrar(con.token_cifrado);
   const t = await templateDe(con, token, nombre, idioma);
@@ -932,11 +998,11 @@ async function enviarTemplate(con, ct, nombre, idioma, valores, { por, botones, 
       : { type: "text", parameter_name: v, text: val(v).slice(0, 1000) }) });
     texto = texto.replace(RE_VAR, (m, v) => val(v) || m);
   }
-  // Botones de respuesta rapida -> respuesta automatica concreta (payload wbr_<id>)
+  // Botones de respuesta rapida: el payload dice que hacer al pulsarlo (wbr_<respuesta> o wbf_<envio>_<boton>)
   const BT = (t.components || []).find((x) => x.type === "BUTTONS");
   (BT?.buttons || []).forEach((b, i) => {
-    const id = botones && Number(botones[i]);
-    if (b.type === "QUICK_REPLY" && id) comps.push({ type: "button", sub_type: "quick_reply", index: String(i), parameters: [{ type: "payload", payload: "wbr_" + id }] });
+    const payload = payloads && payloads[i];
+    if (b.type === "QUICK_REPLY" && payload) comps.push({ type: "button", sub_type: "quick_reply", index: String(i), parameters: [{ type: "payload", payload }] });
   });
 
   const cuerpo = { messaging_product: "whatsapp", to: ct.wa_id, type: "template", template: { name: t.name, language: { code: t.language } } };
@@ -1111,7 +1177,14 @@ function limpiarConfig(c) {
   const vars = {};
   for (const [k, m] of Object.entries(c.vars || {}).slice(0, 30)) vars[String(k).slice(0, 60)] = mapa(m);
   const botones = {};
-  for (const [k, id] of Object.entries(c.botones || {}).slice(0, 10)) if (/^\d+$/.test(k) && Number(id)) botones[k] = Number(id);
+  for (const [k, v] of Object.entries(c.botones || {}).slice(0, 10)) {
+    if (!/^\d+$/.test(k)) continue;
+    const o = v && typeof v === "object" ? v : { respuesta: v }; // antes solo se guardaba el id de la respuesta
+    const etiqueta = String(o.etiqueta || "").replace(/[,\s]+/g, " ").trim().slice(0, 40); // Shopify no admite comas en una etiqueta
+    const accion = o.accion === "cancelar" || (o.accion === "etiqueta" && etiqueta) ? o.accion : "";
+    const b = { respuesta: Number(o.respuesta) || 0, accion, etiqueta: accion === "etiqueta" ? etiqueta : "" };
+    if (b.respuesta || b.accion) botones[k] = b;
+  }
   return {
     telefono: mapa(c.telefono), vars, botones,
     espera: Math.max(0, Math.min(10080, Math.round(Number(c.espera) || 0))),
@@ -1120,13 +1193,18 @@ function limpiarConfig(c) {
   };
 }
 
-async function enviarDesdeFlujo(f, p, tel) {
+async function enviarDesdeFlujo(f, p, tel, envioId) {
   const cfg = limpiarConfig(JSON.parse(f.config || "{}"));
   const con = await db.get(`SELECT * FROM wa_conexiones WHERE id = ? AND user_id = ?`, [f.conexion_id, f.user_id]);
   if (!con) throw new Error("El número de WhatsApp del flujo ya no está conectado");
   if (!f.template) throw new Error("El flujo no tiene template");
   const cid = await contactoDe(con, tel, null); // el nombre llega del perfil de WhatsApp cuando el cliente escribe
-  return enviarTemplate(con, { id: cid, wa_id: tel }, f.template, f.idioma, valoresFlujo(p, cfg), { por: "⚡ " + f.nombre, botones: cfg.botones, relleno: "-" });
+  const payloads = {};
+  for (const [i, b] of Object.entries(cfg.botones)) {
+    if (envioId) payloads[i] = `wbf_${envioId}_${i}`;
+    else if (b.respuesta) payloads[i] = "wbr_" + b.respuesta; // envio de prueba: sin pedido real, solo la respuesta
+  }
+  return enviarTemplate(con, { id: cid, wa_id: tel }, f.template, f.idioma, valoresFlujo(p, cfg), { por: "⚡ " + f.nombre, payloads, relleno: "-" });
 }
 
 async function procesarEnvio(id) {
@@ -1136,14 +1214,14 @@ async function procesarEnvio(id) {
     const f = await db.get(`SELECT * FROM wa_flujos WHERE id = ?`, [fila.flujo_id]);
     if (!f) throw new Error("El flujo se eliminó");
     if (!f.activo) throw new Error("El flujo se desactivó antes de enviar");
-    const r = await enviarDesdeFlujo(f, JSON.parse(fila.payload || "{}"), fila.telefono);
+    const r = await enviarDesdeFlujo(f, JSON.parse(fila.payload || "{}"), fila.telefono, fila.id);
     await db.run(`UPDATE wa_flujo_envios SET estado = 'enviado', wamid = ?, payload = NULL, enviado_at = ? WHERE id = ?`, [r.wamid || null, ahora(), id]);
   } catch (e) {
     await db.run(`UPDATE wa_flujo_envios SET estado = 'fallido', motivo = ?, payload = NULL WHERE id = ?`, [String(e.message || e).slice(0, 500), id]);
   }
 }
 
-async function registrarEvento(f, p) {
+async function registrarEvento(f, p, tienda) {
   const cfg = limpiarConfig(JSON.parse(f.config || "{}"));
   const clave = String(p.id ?? p.order_id ?? p.admin_graphql_api_id ?? crypto.randomBytes(8).toString("hex")).slice(0, 100);
   const pedido = String(p.name || p.order_number || p.id || "").slice(0, 60);
@@ -1161,13 +1239,13 @@ async function registrarEvento(f, p) {
   const payload = estado === "pendiente" ? JSON.stringify(p) : null;
   let id;
   if (prev) {
-    await db.run(`UPDATE wa_flujo_envios SET estado = ?, motivo = ?, telefono = ?, pedido = ?, payload = ?, enviar_at = ?, created_at = ? WHERE id = ?`, [estado, motivo, tel, pedido, payload, enviarAt, at, prev.id]);
+    await db.run(`UPDATE wa_flujo_envios SET estado = ?, motivo = ?, telefono = ?, pedido = ?, payload = ?, enviar_at = ?, created_at = ?, shop_domain = ? WHERE id = ?`, [estado, motivo, tel, pedido, payload, enviarAt, at, tienda, prev.id]);
     id = prev.id;
   } else {
     const r = await db.get(
-      `INSERT INTO wa_flujo_envios (flujo_id, user_id, clave, pedido, telefono, payload, enviar_at, estado, motivo, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (flujo_id, clave) DO NOTHING RETURNING id`,
-      [f.id, f.user_id, clave, pedido, tel, payload, enviarAt, estado, motivo, at]);
+      `INSERT INTO wa_flujo_envios (flujo_id, user_id, clave, pedido, telefono, payload, enviar_at, estado, motivo, created_at, shop_domain)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (flujo_id, clave) DO NOTHING RETURNING id`,
+      [f.id, f.user_id, clave, pedido, tel, payload, enviarAt, estado, motivo, at, tienda]);
     if (!r) return null;
     id = r.id;
   }
@@ -1185,7 +1263,8 @@ async function flujoRecibir(req, res) {
     res.sendStatus(200); // responder rapido; Shopify reintenta si tardamos
     const p = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
     await db.run(`UPDATE wa_flujos SET muestra = ?, muestra_at = ? WHERE id = ?`, [JSON.stringify(p).slice(0, 500000), ahora(), f.id]);
-    await registrarEvento(f, p);
+    const tienda = String(req.get("x-shopify-shop-domain") || "").toLowerCase().replace(/[^a-z0-9.-]/g, "") || null;
+    await registrarEvento(f, p, tienda);
   } catch (e) {
     console.error("[whatbot] flujo:", e.message);
     if (!res.headersSent) res.sendStatus(500);
@@ -1372,7 +1451,7 @@ router.get("/flujos/:id/registro", async (req, res) => {
     await ensureTablas();
     const f = await flujoDe(req.user.id, req.params.id);
     const filas = await db.all(
-      `SELECT e.id, e.pedido, e.telefono, e.estado, e.motivo, e.enviar_at, e.created_at, m.estado AS mestado, m.error AS merror
+      `SELECT e.id, e.pedido, e.telefono, e.estado, e.motivo, e.enviar_at, e.created_at, e.acciones, m.estado AS mestado, m.error AS merror
        FROM wa_flujo_envios e LEFT JOIN wa_mensajes m ON m.wamid = e.wamid WHERE e.flujo_id = ? ORDER BY e.id DESC LIMIT 200`, [f.id]);
     res.json(filas);
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
