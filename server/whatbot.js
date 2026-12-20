@@ -678,6 +678,13 @@ const nombresVars = (s) => [...String(s || "").matchAll(RE_VAR)].map((m) => m[1]
 const EJEMPLOS_VAR = { nombre: "María", pedido: "#1001", total: "49,90 €", productos: "Camiseta azul x1", direccion: "Calle Mayor 1",
   ciudad: "Madrid", cp: "28001", telefono: "+34 600 000 000", seguimiento: "1234567890", tienda: "Mi Tienda" };
 
+// Ejemplo por el nombre de la variable (#precio1#, #direccion21#…), como los de BotSailor
+const PISTAS_EJ = [[/product|articulo/, "Camiseta azul x1"], [/direccion2|address2|piso/, "2º B"], [/direcc|address|calle/, "Calle Mayor 1"],
+  [/telef|phone|movil/, "+34 600 000 000"], [/seguim|tracking/, "1234567890"], [/ciudad|city|localidad/, "Madrid"], [/zip|^cp|postal/, "28001"],
+  [/provincia|province/, "Madrid"], [/total|precio|price|importe/, "49,90"], [/pedido|order/, "#1001"], [/tienda|shop|store/, "Mi Tienda"], [/nombre|name|cliente/, "María"]];
+const ejemploVar = (v) => EJEMPLOS_VAR[v] || (PISTAS_EJ.find((p) => p[0].test(v)) || [])[1] || "ejemplo";
+const aLlaves = (t) => String(t || "").replace(/#([a-zA-Z][a-zA-Z0-9_]*)#/g, (m, v) => "{{" + v.toLowerCase() + "}}");
+
 async function conexionDe(userId, id) {
   const c = await db.get(`SELECT * FROM wa_conexiones WHERE id = ? AND user_id = ?`, [id, userId]);
   if (!c) { const e = new Error("Número de WhatsApp no encontrado"); e.status = 404; throw e; }
@@ -731,7 +738,7 @@ async function componentesDesde(userId, token, d, original) {
     comps.push({ type: "HEADER", format: fmt, example: { header_handle: [handle] } });
   }
 
-  const cuerpo = String(d.cuerpo || "").trim();
+  const cuerpo = aLlaves(d.cuerpo).trim();
   if (!cuerpo) err("Escribe el mensaje");
   if (cuerpo.length > 1024) err("El mensaje admite como máximo 1024 caracteres");
   const vars = nombresVars(cuerpo);
@@ -745,7 +752,7 @@ async function componentesDesde(userId, token, d, original) {
     const nums = unicas.map(Number).sort((x, y) => x - y);
     if (nums.some((n, i) => n !== i + 1)) err("Las variables numeradas deben ir seguidas: {{1}}, {{2}}, {{3}}…");
     body.example = { body_text: [nums.map((n) => "ejemplo " + n)] };
-  } else if (unicas.length) body.example = { body_text_named_params: unicas.map((v) => ({ param_name: v, example: EJEMPLOS_VAR[v] || "ejemplo" })) };
+  } else if (unicas.length) body.example = { body_text_named_params: unicas.map((v) => ({ param_name: v, example: ejemploVar(v) })) };
   comps.push(body);
 
   const pie = String(d.pie || "").trim();

@@ -1219,6 +1219,13 @@
     ["productos", "Productos", "Camiseta azul x1"], ["direccion", "Dirección", "Calle Mayor 1"], ["ciudad", "Ciudad", "Madrid"], ["cp", "Código postal", "28001"],
     ["telefono", "Teléfono", "+34 600 000 000"], ["seguimiento", "Nº de seguimiento", "1234567890"], ["tienda", "Nombre de la tienda", "Mi Tienda"]];
   const EJEMPLO = Object.fromEntries(VARIABLES.map((v) => [v[0], v[2]]));
+  // Como en BotSailor: se escribe #name# y a Meta se le manda {{name}}
+  const aLlaves = (t) => String(t || "").replace(/#([a-zA-Z][a-zA-Z0-9_]*)#/g, (m, v) => "{{" + v.toLowerCase() + "}}");
+  const aNumerales = (t) => String(t || "").replace(/\{\{\s*([a-zA-Z][a-zA-Z0-9_]*)\s*\}\}/g, "#$1#");
+  const PISTAS_EJ = [[/product|articulo/, "Camiseta azul x1"], [/direccion2|address2|piso/, "2º B"], [/direcc|address|calle/, "Calle Mayor 1"],
+    [/telef|phone|movil/, "+34 600 000 000"], [/seguim|tracking/, "1234567890"], [/ciudad|city|localidad/, "Madrid"], [/zip|^cp|postal/, "28001"],
+    [/provincia|province/, "Madrid"], [/total|precio|price|importe/, "49,90"], [/pedido|order/, "#1001"], [/tienda|shop|store/, "Mi Tienda"], [/nombre|name|cliente/, "María"]];
+  const ejemploDe = (v) => EJEMPLO[v] || (PISTAS_EJ.find((p) => p[0].test(String(v).toLowerCase())) || [])[1] || "";
 
   function estilos() {
     if (document.getElementById("wbt-css")) return;
@@ -1275,8 +1282,8 @@
 
   // WhatsApp: *negrita* _cursiva_ ~tachado~; las variables se ven con su dato de ejemplo
   function formato(t) {
-    return esc(t)
-      .replace(/\{\{\s*([^{}]*?)\s*\}\}/g, (m, v) => `<span class="wbt-var" title="{{${esc(v)}}}">${esc(EJEMPLO[v] || "{{" + v + "}}")}</span>`)
+    return esc(aLlaves(t))
+      .replace(/\{\{\s*([^{}]*?)\s*\}\}/g, (m, v) => `<span class="wbt-var" title="#${esc(v)}#">${esc(ejemploDe(v) || "#" + v + "#")}</span>`)
       .replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/(^|[\s>])_([^_\n]+)_/g, "$1<i>$2</i>").replace(/~([^~\n]+)~/g, "<s>$1</s>");
   }
   function burbuja(d) {
@@ -1312,6 +1319,7 @@
     const editando = modo === "editar", soloVer = modo === "ver";
     const d = base ? JSON.parse(JSON.stringify(base)) : { conexion_id: conexiones[0]?.id, nombre: "", idioma: "es", categoria: "MARKETING", cabecera: { formato: "NONE", texto: "" }, cuerpo: "", pie: "", botones: [] };
     if (modo === "duplicar") { d.nombre = (d.nombre + "_copia").slice(0, 500); delete d.id; }
+    d.cuerpo = aNumerales(d.cuerpo);
     let respuestas = [], menuVars = false;
     const ov = document.createElement("div");
     ov.id = "wbt-modal"; ov.className = "wbt-m";
@@ -1350,10 +1358,10 @@
             <div class="wbt-sec"><b>Mensaje</b>
               ${soloVer ? "" : `<div class="wbt-tool">
                 <button data-varmenu>{ } Insertar variable ▾</button><button data-marca="*" title="Negrita"><b>B</b></button><button data-marca="_" title="Cursiva"><i>I</i></button><button data-marca="~" title="Tachado"><s>S</s></button>
-                ${menuVars ? `<div class="wbt-vars">${VARIABLES.map((v) => `<button data-var="${v[0]}"><span>${v[1]}</span><code>{{${v[0]}}}</code></button>`).join("")}</div>` : ""}
+                ${menuVars ? `<div class="wbt-vars">${VARIABLES.map((v) => `<button data-var="${v[0]}"><span>${v[1]}</span><code>#${v[0]}#</code></button>`).join("")}</div>` : ""}
               </div>`}
-              <textarea id="wbt-cuerpo" class="wbt-in" maxlength="1024" placeholder="Hola {{nombre}}, hemos recibido tu pedido {{pedido}} 🎉" ${dis}>${esc(d.cuerpo)}</textarea>
-              <small><span id="wbt-cont">${d.cuerpo.length}</span>/1024 · Las variables se rellenan con los datos del pedido al enviarlo. El mensaje no puede empezar ni terminar con una variable.</small><small data-err="cuerpo"></small>
+              <textarea id="wbt-cuerpo" class="wbt-in" maxlength="1024" placeholder="Hola #name#, hemos recibido tu pedido #pedido# 🎉" ${dis}>${esc(d.cuerpo)}</textarea>
+              <small><span id="wbt-cont">${aLlaves(d.cuerpo).length}</span>/1024 · Escribe las variables entre numerales, como en BotSailor: <b>#name#</b>, <b>#precio1#</b>… Se convierten solas a {{name}} para Meta y luego las asignas en el Webhook de Shopify. No puede empezar ni terminar con una variable.</small><small data-err="cuerpo"></small>
             </div>
             <div class="wbt-sec"><b>Pie <small>(opcional)</small></b>
               <input id="wbt-pie" class="wbt-in" maxlength="60" value="${esc(d.pie)}" placeholder="Texto pequeño al final (máx. 60)" ${dis}><small data-err="pie"></small>
@@ -1396,21 +1404,23 @@
       const h = d.cabecera;
       if (h.formato === "TEXT") {
         if (!String(h.texto || "").trim()) add("cabecera", "Escribe el texto de la cabecera o elige “Ninguna”.", true);
-        else if (/\{\{/.test(h.texto)) add("cabecera", "La cabecera no puede llevar variables.");
+        else if (/\{\{/.test(aLlaves(h.texto))) add("cabecera", "La cabecera no puede llevar variables.");
       } else if (["IMAGE", "VIDEO", "DOCUMENT"].includes(h.formato) && !h.media && !h.previa && !h.subiendo) add("cabecera", "Sube el archivo de la cabecera.", true);
-      const c = String(d.cuerpo || "");
+      const c = aLlaves(d.cuerpo);
       const vars = [...c.matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)].map((m) => m[1]);
       if (!c.trim()) add("cuerpo", "Escribe el mensaje.", true);
       else {
         if (/^\s*\{\{[^{}]*\}\}/.test(c) || /\{\{[^{}]*\}\}\s*$/.test(c)) add("cuerpo", "No puede empezar ni terminar con una variable: añade texto antes y después.");
         if (/\}\}\s*\{\{/.test(c)) add("cuerpo", "No pongas dos variables seguidas: sepáralas con texto.");
-        if ((c.match(/\{/g) || []).length !== (c.match(/\}/g) || []).length) add("cuerpo", "Hay una llave { } sin cerrar: las variables se escriben así: {{nombre}}.");
+        if ((c.match(/\{/g) || []).length !== (c.match(/\}/g) || []).length) add("cuerpo", "Hay una llave { } sin cerrar: escribe las variables así: #name#.");
+        const abierta = c.match(/#[a-zA-Z][a-zA-Z0-9_]*(?![a-zA-Z0-9_#])/);
+        if (abierta) add("cuerpo", `Falta cerrar la variable ${abierta[0]}: escríbela así: ${abierta[0]}#`);
         const num = vars.filter((v) => /^\d+$/.test(v)), nom = vars.filter((v) => !/^\d+$/.test(v));
         if (num.length && nom.length) add("cuerpo", "No mezcles variables numeradas ({{1}}) con variables por nombre ({{nombre}}).");
-        const malas = [...new Set(nom.filter((v) => !EJEMPLO[v]))];
-        if (malas.length) add("cuerpo", `Variable desconocida: ${malas.map((v) => "{{" + v + "}}").join(", ")}. Usa “Insertar variable”.`);
+        const malas = [...new Set(nom.filter((v) => !/^[a-z][a-z0-9_]*$/.test(v)))];
+        if (malas.length) add("cuerpo", `Variable no válida: ${malas.map((v) => "#" + v + "#").join(", ")}. Usa solo letras sin tilde, números y _ (ej.: #precio1#).`);
       }
-      if (/\{\{/.test(d.pie || "")) add("pie", "El pie no puede llevar variables.");
+      if (/\{\{/.test(aLlaves(d.pie))) add("pie", "El pie no puede llevar variables.");
       const textos = d.botones.map((b) => String(b.texto || "").trim().toLowerCase());
       d.botones.forEach((b, i) => {
         const n = "Botón " + (i + 1);
@@ -1442,7 +1452,7 @@
         <div style="font-weight:800;margin-bottom:4px">📚 Plantillas predeterminadas</div>
         <small style="display:block;color:#6b7280;margin-bottom:10px">Pulsa una para rellenar el template con ella. Luego puedes cambiar lo que quieras.</small>
         ${modelos.length ? modelos.map((m) => `<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
-          <button data-modelo="${m.id}" style="flex:1;text-align:left;min-height:36px;padding:6px 11px;border:1px solid #bae6fd;background:#f8fcff;border-radius:9px;font:inherit;font-size:13px;font-weight:700;color:#0369a1;cursor:pointer">${esc(m.titulo)}<span style="display:block;font-size:11.5px;font-weight:500;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px">${esc(String(m.datos.cuerpo || "").slice(0, 70))}</span></button>
+          <button data-modelo="${m.id}" style="flex:1;text-align:left;min-height:36px;padding:6px 11px;border:1px solid #bae6fd;background:#f8fcff;border-radius:9px;font:inherit;font-size:13px;font-weight:700;color:#0369a1;cursor:pointer">${esc(m.titulo)}<span style="display:block;font-size:11.5px;font-weight:500;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px">${esc(aNumerales(m.datos.cuerpo).slice(0, 70))}</span></button>
           ${esAdmin ? `<button class="wbt-acc" data-modborrar="${m.id}" title="Quitar de predeterminadas" style="color:#dc2626">🗑️</button>` : ""}</div>`).join("") : '<small style="color:#9ca3af">Aún no hay plantillas predeterminadas.</small>'}
         ${esAdmin ? '<button id="wbt-modguardar" class="wbt-b" style="width:100%;margin-top:8px">⭐ Guardar este como predeterminada</button><small style="display:block;margin-top:6px;color:#6b7280">Solo tú (admin) ves este botón. Las predeterminadas les salen a todos los usuarios.</small>' : ""}
       </div>`;
@@ -1460,7 +1470,7 @@
       ov.querySelectorAll("[data-burl]").forEach((x) => { d.botones[+x.dataset.burl].url = x.value; });
       ov.querySelectorAll("[data-btel]").forEach((x) => { d.botones[+x.dataset.btel].telefono = x.value; });
     };
-    const vista = () => { const v = ov.querySelector("#wbt-vista"); if (v) v.innerHTML = burbuja(d); const c = ov.querySelector("#wbt-cont"); if (c) c.textContent = d.cuerpo.length; mostrarErrores(); };
+    const vista = () => { const v = ov.querySelector("#wbt-vista"); if (v) v.innerHTML = burbuja(d); const c = ov.querySelector("#wbt-cont"); if (c) c.textContent = aLlaves(d.cuerpo).length; mostrarErrores(); };
     let sel = [0, 0];
     const insertar = (antes, despues = "") => {
       const [a, b] = sel;
@@ -1490,7 +1500,7 @@
           d.categoria = x.categoria || "MARKETING";
           d.cabecera = { formato: xc.formato || "NONE", texto: xc.texto || "", media: xc.media || undefined, nombreArch: xc.media ? "Archivo de la plantilla" : "",
             local: xc.formato === "IMAGE" && xc.media ? (typeof API_BASE !== "undefined" ? API_BASE : "") + "/api/whatsapp/media/" + xc.media : "" };
-          d.cuerpo = x.cuerpo || ""; d.pie = x.pie || ""; d.botones = JSON.parse(JSON.stringify(x.botones || []));
+          d.cuerpo = aNumerales(x.cuerpo || ""); d.pie = x.pie || ""; d.botones = JSON.parse(JSON.stringify(x.botones || []));
           pintar();
         } else if (mo.dataset.modborrar) {
           if (!confirm("¿Quitar esta plantilla predeterminada? Dejará de salirles a los usuarios.")) return;
@@ -1501,7 +1511,7 @@
           const titulo = prompt("Título de la plantilla predeterminada (lo verán los usuarios):", d.nombre ? normNombre(d.nombre).replace(/_/g, " ") : "");
           if (!titulo || !titulo.trim()) return;
           api("/modelos", { method: "POST", body: JSON.stringify({ titulo, datos: { nombre: normNombre(d.nombre), idioma: d.idioma, categoria: d.categoria,
-            cabecera: { formato: d.cabecera.formato, texto: d.cabecera.texto, media: d.cabecera.media }, cuerpo: d.cuerpo, pie: d.pie, botones: d.botones } }) })
+            cabecera: { formato: d.cabecera.formato, texto: d.cabecera.texto, media: d.cabecera.media }, cuerpo: aLlaves(d.cuerpo), pie: d.pie, botones: d.botones } }) })
             .then(() => { aviso("Guardada", "Ya les sale a todos los usuarios como plantilla predeterminada."); cargarModelos(); })
             .catch((er) => aviso("No se pudo guardar", er.message, true));
         }
@@ -1510,7 +1520,7 @@
       const el = e.target.closest("[data-cat],[data-cab],[data-varmenu],[data-var],[data-marca],[data-badd],[data-bquitar],#wbt-guardar");
       if (!el) { if (menuVars && !e.target.closest(".wbt-vars")) { menuVars = false; leer(); pintar(); } return; }
       leer();
-      if (el.dataset.var) return insertar("{{" + el.dataset.var + "}}");
+      if (el.dataset.var) return insertar("#" + el.dataset.var + "#");
       if (el.dataset.marca) return insertar(el.dataset.marca, el.dataset.marca);
       if (el.dataset.cat) d.categoria = el.dataset.cat;
       else if (el.dataset.cab) {
@@ -1533,7 +1543,7 @@
         el.disabled = true; el.textContent = "Enviando a Meta…";
         try {
           const cuerpo = JSON.stringify({ tipo: tipoNuevo, conexion_id: d.conexion_id, nombre: d.nombre, idioma: d.idioma, categoria: d.categoria,
-            cabecera: { formato: d.cabecera.formato, texto: d.cabecera.texto, media: d.cabecera.media }, cuerpo: d.cuerpo, pie: d.pie, botones: d.botones });
+            cabecera: { formato: d.cabecera.formato, texto: d.cabecera.texto, media: d.cabecera.media }, cuerpo: aLlaves(d.cuerpo), pie: d.pie, botones: d.botones });
           if (editando) await api("/templates/" + d.id, { method: "PUT", body: cuerpo });
           else await api("/templates", { method: "POST", body: cuerpo });
           ov.remove();
