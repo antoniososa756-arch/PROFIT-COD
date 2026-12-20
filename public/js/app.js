@@ -1140,6 +1140,9 @@ function loadApp(section) {
         <div class="menu-item" data-wb="chat">
           <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Chat
         </div>
+        <div class="menu-item" data-wb="comentarios">
+          <svg viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/></svg>Comentarios
+        </div>
         <div class="menu-item" data-wb="integraciones">
           ${icons["tiendas"] || ""}Integraciones
         </div>
@@ -2836,6 +2839,7 @@ function cambiarApp(app) {
 
 const WB_SECCIONES = {
   chat:          { titulo: "Chat",                sub: "Conversaciones de WhatsApp con tus clientes" },
+  comentarios:   { titulo: "Comentarios",         sub: "Comentarios de tus clientes" },
   integraciones: { titulo: "Integraciones",       sub: "Conecta tu número de WhatsApp Business y tus tiendas Shopify" },
   automatizaciones: { titulo: "Automatizaciones", sub: "Mensajes automáticos según el estado del pedido" },
   plan:          { titulo: "Plan de facturación", sub: "Tu plan de WhatBot" },
@@ -2896,7 +2900,7 @@ async function abrirWhatbot(sec, sub) {
   if (s) s.textContent = info.sub;
   if (c) c.textContent = info.titulo;
   const box = document.getElementById("cardBox");
-  const RENDER_WB = { chat: window.wbRenderChat, integraciones: window.wbRenderIntegraciones, automatizaciones: window.wbRenderAutomatizaciones, plan: window.wbRenderPlan, clientes: window.wbRenderClientes };
+  const RENDER_WB = { chat: window.wbRenderChat, comentarios: window.wbRenderComentarios, integraciones: window.wbRenderIntegraciones, automatizaciones: window.wbRenderAutomatizaciones, plan: window.wbRenderPlan, clientes: window.wbRenderClientes };
   if (box && bloqueado) {
     uiEntrada(box);
     limpiarCajaWhatbot(box);

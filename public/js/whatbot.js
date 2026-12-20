@@ -2230,6 +2230,14 @@ window.wbIco = (function () {
 })();
 
 // =====================================================================
+// WHATBOT — Comentarios (pantalla vacía: se irá construyendo)
+// =====================================================================
+window.wbRenderComentarios = function (box) {
+  box.className = "card";
+  box.innerHTML = "";
+};
+
+// =====================================================================
 // WHATBOT — Plan de facturación (planes y pagos aparte de ProfitCOD)
 // =====================================================================
 (function () {
