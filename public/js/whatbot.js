@@ -1731,7 +1731,7 @@ window.wbIco = (function () {
       .wbf-fila{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:8px;padding:10px 0;border-bottom:1px dashed #e5e7eb}
       .wbf-fila:last-child{border-bottom:none}
       .wbf-et{grid-column:1/-1;font-size:11.5px;font-weight:800;letter-spacing:.3px;text-transform:uppercase;color:#16a34a}
-      .wbf-et.tel{color:#ea580c}.wbf-et.bot{color:#2563eb}.wbf-et.con{color:#6b7280}
+      .wbf-et.tel{color:#ea580c}.wbf-et.bot{color:#2563eb}
       .wbf-res{grid-column:1/-1;font-size:12px;color:#6b7280}.wbf-res b{color:#111827}.wbf-res .mal{color:#b45309}
       .wbf-regla{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr) minmax(0,1fr) 22px 30px;gap:8px;align-items:center}
       .wbf-x{width:30px;height:30px;border:none;border-radius:8px;background:#fee2e2;color:#dc2626;cursor:pointer;font-weight:800}
@@ -1795,7 +1795,7 @@ window.wbIco = (function () {
       [f, datos, respuestas] = await Promise.all([api("/flujos/" + id), api("/templates"), api("/respuestas").catch((e) => { errorResp = e.message; return []; })]);
     } catch (er) { ov.remove(); return aviso("Error", er.message, true); }
     const cfg = f.config;
-    for (const m of [cfg.telefono, cfg.nombre_contacto, ...Object.values(cfg.vars)]) m._fijo = !m.ruta && !!m.fijo;
+    for (const m of [cfg.telefono, ...Object.values(cfg.vars)]) m._fijo = !m.ruta && !!m.fijo;
     let muestra = f.muestra, vista = null, origen = "real", esperando = null, guardado = !nuevo;
 
     const aprobados = () => datos.templates.filter((t) => t.conexion_id === f.conexion_id && t.status === "APPROVED");
@@ -1857,7 +1857,7 @@ window.wbIco = (function () {
       return claves.sort((a, b) => (DATOS_ITEM[a] ? 0 : 1) - (DATOS_ITEM[b] ? 0 : 1));
     };
     const definicion = (nombre, m) => `<span style="color:#16a34a;font-weight:700">${esc(nombre)}</span> = <span style="color:#ea580c;font-weight:700">concat-list-items</span>( <i>subject</i>: <span style="color:#2563eb">${esc(m.ruta || "?")}</span> , <i>glue</i>: <span style="color:#2563eb">"${esc(m.sep ?? ", ")}"</span> , <i>position</i>: <span style="color:#2563eb">${esc(m.campo || "name")}</span> )`;
-    const mapaDe = (clave) => (clave === "telefono" ? cfg.telefono : clave === "nombre_contacto" ? cfg.nombre_contacto : cfg.vars[clave.slice(4)]);
+    const mapaDe = (clave) => (clave === "telefono" ? cfg.telefono : cfg.vars[clave.slice(4)]);
     const fila = (clave, etiqueta, clase, conFijo = true, conFormato = true) => {
       const m = mapaDe(clave);
       return `<div class="wbf-fila" data-mapa="${esc(clave)}">
@@ -1919,9 +1919,7 @@ window.wbIco = (function () {
                     : !respuestas.length ? '<span class="mal">Aún no tienes respuestas automáticas. Créala en la pestaña <b>Respuestas automáticas</b> y pulsa ↻.</span>'
                     : !Number(cfg.botones[b.i]) ? '<span class="mal">Recuerda que debes seleccionar una respuesta automática para darle una función real a tu botón.</span>'
                     : "Cuando el cliente pulse este botón, el bot le enviará esta respuesta automática."}</div></div>`).join("")}
-                ${fila("nombre_contacto", "👤 Nombre del contacto en el chat", "con")}
               </div>
-              <label style="flex-direction:row;align-items:center;gap:8px;font-weight:500;font-size:12.5px;color:#6b7280">Si el teléfono no trae prefijo, se usa el del país del pedido; si no hay país: +<input class="wbt-in" id="wbf-prefijo" value="${esc(cfg.prefijo)}" style="width:70px;height:32px" maxlength="4"></label>
             </div>
 
             <div class="wbt-sec"><b>⏱️ Enviar el mensaje con espera</b>
@@ -1971,9 +1969,9 @@ window.wbIco = (function () {
       ov.querySelectorAll("[data-res]").forEach((el) => {
         const k = el.dataset.res;
         if (!vista || !vista.hay) { el.innerHTML = ""; return; }
-        const v = k === "telefono" ? (vista.telefono ? "+" + vista.telefono : "") : k === "nombre_contacto" ? vista.nombre : (vista.valores || {})[k.slice(4)];
+        const v = k === "telefono" ? (vista.telefono ? "+" + vista.telefono : "") : (vista.valores || {})[k.slice(4)];
         el.innerHTML = v ? `Resultado: <b>${esc(v)}</b>` : k === "telefono" ? '<span class="mal">⚠️ Este pedido no trae teléfono en ese campo</span>'
-          : k === "nombre_contacto" ? "" : '<span class="mal">⚠️ Vacío en este pedido: se enviará “-”</span>';
+          : '<span class="mal">⚠️ Vacío en este pedido: se enviará “-”</span>';
       });
       (cfg.reglas.lista || []).forEach((r, i) => {
         const el = ov.querySelector(`[data-rok="${i}"]`);
@@ -1990,7 +1988,7 @@ window.wbIco = (function () {
       for (const v of varsDe(tpl())) vars[v] = limpio(cfg.vars[v] || VACIO());
       const bots = {};
       for (const b of botonesDe(tpl())) if (cfg.botones[b.i]) bots[b.i] = cfg.botones[b.i];
-      return { telefono: limpio(cfg.telefono), nombre_contacto: limpio(cfg.nombre_contacto), vars, botones: bots, prefijo: cfg.prefijo, espera: cfg.espera, reglas: cfg.reglas };
+      return { telefono: limpio(cfg.telefono), vars, botones: bots, espera: cfg.espera, reglas: cfg.reglas };
     };
     let tv = null;
     const recalcular = (ya) => {
@@ -2123,7 +2121,6 @@ window.wbIco = (function () {
     ov.addEventListener("input", (e) => {
       const el = e.target;
       if (el.id === "wbf-espera") cfg.espera = Math.max(0, Math.min(10080, Math.round(Number(el.value) || 0)));
-      else if (el.id === "wbf-prefijo") { cfg.prefijo = el.value.replace(/\D/g, ""); recalcular(); }
       else if (el.matches("[data-fijo]")) { mapaDe(el.closest("[data-mapa]").dataset.mapa).fijo = el.value; recalcular(); }
       else if (el.matches("[data-rvalor]")) { cfg.reglas.lista[Number(el.closest("[data-regla-i]").dataset.reglaI)].valor = el.value; recalcular(); }
     });

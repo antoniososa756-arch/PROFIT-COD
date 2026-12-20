@@ -1049,14 +1049,15 @@ function aTexto(v, formato, { campo, sep } = {}) {
   return s.trim();
 }
 
-function telefonoDe(raw, p, prefijo) {
+// Sin prefijo: el del pais del pedido (si no hay pais, España)
+function telefonoDe(raw, p) {
   const s = String(raw || "").trim();
   let d = soloDigitos(s);
   if (d.length < 6) return "";
   if (s.startsWith("+")) return d;
   if (d.startsWith("00")) return d.slice(2);
   const pais = String(p?.shipping_address?.country_code || p?.billing_address?.country_code || "").toUpperCase();
-  const pre = PREFIJOS[pais] || soloDigitos(prefijo) || "34";
+  const pre = PREFIJOS[pais] || "34";
   if (d.startsWith(pre) && d.length >= pre.length + 9) return d; // ya trae el prefijo sin "+"
   return pre + d.replace(/^0+/, "");
 }
@@ -1065,7 +1066,7 @@ function telefonoFlujo(p, cfg) {
   const m = cfg.telefono || {};
   for (const ruta of [m.ruta, ...TELEFONOS_PEDIDO]) {
     if (!ruta) continue;
-    const t = telefonoDe(aTexto(leerRuta(p, ruta)), p, cfg.prefijo);
+    const t = telefonoDe(aTexto(leerRuta(p, ruta)), p);
     if (t) return t;
   }
   return "";
@@ -1112,8 +1113,7 @@ function limpiarConfig(c) {
   const botones = {};
   for (const [k, id] of Object.entries(c.botones || {}).slice(0, 10)) if (/^\d+$/.test(k) && Number(id)) botones[k] = Number(id);
   return {
-    telefono: mapa(c.telefono), nombre_contacto: mapa(c.nombre_contacto), vars, botones,
-    prefijo: soloDigitos(c.prefijo).slice(0, 4) || "34",
+    telefono: mapa(c.telefono), vars, botones,
     espera: Math.max(0, Math.min(10080, Math.round(Number(c.espera) || 0))),
     reglas: { modo: c.reglas?.modo === "todas" ? "todas" : "alguna",
       lista: (Array.isArray(c.reglas?.lista) ? c.reglas.lista : []).slice(0, 20).map((r) => ({ ruta: String(r.ruta || "").slice(0, 300), op: OPERADORES.includes(r.op) ? r.op : "igual", valor: String(r.valor ?? "").slice(0, 300) })) },
@@ -1125,8 +1125,7 @@ async function enviarDesdeFlujo(f, p, tel) {
   const con = await db.get(`SELECT * FROM wa_conexiones WHERE id = ? AND user_id = ?`, [f.conexion_id, f.user_id]);
   if (!con) throw new Error("El número de WhatsApp del flujo ya no está conectado");
   if (!f.template) throw new Error("El flujo no tiene template");
-  const nc = cfg.nombre_contacto.ruta ? cfg.nombre_contacto : { ruta: "billing_address>name" };
-  const cid = await contactoDe(con, tel, aTexto(leerRuta(p, nc.ruta), nc.formato, nc) || null);
+  const cid = await contactoDe(con, tel, null); // el nombre llega del perfil de WhatsApp cuando el cliente escribe
   return enviarTemplate(con, { id: cid, wa_id: tel }, f.template, f.idioma, valoresFlujo(p, cfg), { por: "⚡ " + f.nombre, botones: cfg.botones, relleno: "-" });
 }
 
@@ -1349,8 +1348,7 @@ router.post("/flujos/:id/vista", async (req, res) => {
     const p = f.muestra ? JSON.parse(f.muestra) : null;
     if (!p) return res.json({ hay: false });
     const cfg = limpiarConfig(req.body && req.body.config);
-    const nc = cfg.nombre_contacto.ruta ? cfg.nombre_contacto : { ruta: "billing_address>name" };
-    res.json({ hay: true, valores: valoresFlujo(p, cfg), telefono: telefonoFlujo(p, cfg), nombre: aTexto(leerRuta(p, nc.ruta), nc.formato, nc),
+    res.json({ hay: true, valores: valoresFlujo(p, cfg), telefono: telefonoFlujo(p, cfg),
       cumple: cumpleReglas(p, cfg.reglas), reglas: cfg.reglas.lista.map((r) => (r.ruta ? cumpleRegla(p, r) : null)) });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
@@ -1362,7 +1360,7 @@ router.post("/flujos/:id/prueba", async (req, res) => {
     const f = await flujoDe(req.user.id, req.params.id);
     if (!f.template) return res.status(400).json({ error: "Guarda el flujo con un template primero" });
     if (!f.muestra) return res.status(400).json({ error: "Aún no hay un pedido de muestra: captura uno o usa el de ejemplo" });
-    const tel = telefonoDe(req.body && req.body.telefono, null, "34");
+    const tel = telefonoDe(req.body && req.body.telefono, null);
     if (!tel) return res.status(400).json({ error: "Escribe el teléfono con prefijo del país (+34…)" });
     await enviarDesdeFlujo(f, JSON.parse(f.muestra), tel);
     res.json({ ok: true });
