@@ -1790,9 +1790,9 @@ window.wbIco = (function () {
     ov.id = "wbt-modal"; ov.className = "wbt-m";
     ov.innerHTML = '<div class="wbt-mc"><div class="wbt-vacio">Cargando…</div></div>';
     document.body.appendChild(ov);
-    let f, datos, respuestas = [];
+    let f, datos, respuestas = [], errorResp = "";
     try {
-      [f, datos, respuestas] = await Promise.all([api("/flujos/" + id), api("/templates"), api("/respuestas").catch(() => [])]);
+      [f, datos, respuestas] = await Promise.all([api("/flujos/" + id), api("/templates"), api("/respuestas").catch((e) => { errorResp = e.message; return []; })]);
     } catch (er) { ov.remove(); return aviso("Error", er.message, true); }
     const cfg = f.config;
     for (const m of [cfg.telefono, cfg.nombre_contacto, ...Object.values(cfg.vars)]) m._fijo = !m.ruta && !!m.fijo;
@@ -1911,8 +1911,13 @@ window.wbIco = (function () {
                 ${vars.map((v) => fila("var:" + v, "# Variable: " + esc(v) + " *", "")).join("")}
                 ${!t ? '<div class="wbf-res" style="padding:8px 0">Elige un template para ver sus variables.</div>' : !vars.length ? '<div class="wbf-res" style="padding:8px 0">Este template no tiene variables.</div>' : ""}
                 ${bots.map((b) => `<div class="wbf-fila"><div class="wbf-et bot">👆 Botón: ${esc(b.text)}</div>
-                  <select class="wbt-in" data-boton="${b.i}" style="grid-column:1/-1"><option value="">Responder con la respuesta automática que se llame “${esc(b.text)}” (o con esa palabra clave)</option>
-                  ${respuestas.map((r) => `<option value="${r.id}" ${Number(cfg.botones[b.i]) === r.id ? "selected" : ""}>Respuesta automática: ${esc(r.titulo)}</option>`).join("")}</select></div>`).join("")}
+                  <div style="grid-column:1/-1;display:flex;gap:8px"><select class="wbt-in" data-boton="${b.i}">
+                    <option value="">Sin elegir: responde la que se llame “${esc(b.text)}”, si existe</option>
+                    ${respuestas.map((r) => `<option value="${r.id}" ${Number(cfg.botones[b.i]) === r.id ? "selected" : ""}>💬 ${esc(r.titulo)}</option>`).join("")}</select>
+                    <button class="wbt-b" data-recargar-resp title="Actualizar la lista de respuestas automáticas" style="flex-shrink:0">↻</button></div>
+                  <div class="wbf-res" style="grid-column:1/-1">${errorResp ? `<span class="mal">⚠️ No se pudieron cargar las respuestas automáticas: ${esc(errorResp)}</span>`
+                    : !respuestas.length ? '<span class="mal">Aún no tienes respuestas automáticas. Créala en la pestaña <b>Respuestas automáticas</b> y pulsa ↻.</span>'
+                    : "Cuando el cliente pulse este botón, el bot le enviará la respuesta automática que elijas."}</div></div>`).join("")}
                 ${fila("nombre_contacto", "👤 Nombre del contacto en el chat", "con")}
               </div>
               <label style="flex-direction:row;align-items:center;gap:8px;font-weight:500;font-size:12.5px;color:#6b7280">Si el teléfono no trae prefijo, se usa el del país del pedido; si no hay país: +<input class="wbt-in" id="wbf-prefijo" value="${esc(cfg.prefijo)}" style="width:70px;height:32px" maxlength="4"></label>
@@ -2051,6 +2056,10 @@ window.wbIco = (function () {
         try { const r = await api("/flujos/" + f.id + "/muestra", { method: "POST", body: JSON.stringify({ muestra: m }) }); nuevaMuestra(m, r.muestra_at); }
         catch (er) { aviso("No se pudo usar", er.message, true); }
         return;
+      }
+      if (el.closest("[data-recargar-resp]")) {
+        try { respuestas = await api("/respuestas"); errorResp = ""; } catch (er) { errorResp = er.message; }
+        recordarCabecera(); return pintar();
       }
       if (el.closest("[data-regla]")) { cfg.reglas.lista.push({ ruta: "", op: "igual", valor: "" }); pintar(); return recalcular(true); }
       const q = el.closest("[data-rquitar]");
