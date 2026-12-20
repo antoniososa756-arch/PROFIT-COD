@@ -1215,17 +1215,11 @@
   const ACEPTA = { IMAGE: "image/jpeg,image/png", VIDEO: "video/mp4", DOCUMENT: "application/pdf" };
   const IDIOMAS = { es: "Español", es_ES: "Español (España)", es_MX: "Español (México)", es_AR: "Español (Argentina)", en_US: "Inglés (EE. UU.)", en_GB: "Inglés (Reino Unido)",
     pt_BR: "Portugués (Brasil)", pt_PT: "Portugués (Portugal)", fr: "Francés", it: "Italiano", de: "Alemán" };
-  const VARIABLES = [["nombre", "Nombre del cliente", "María"], ["pedido", "Número de pedido", "#1001"], ["total", "Total del pedido", "49,90 €"],
-    ["productos", "Productos", "Camiseta azul x1"], ["direccion", "Dirección", "Calle Mayor 1"], ["ciudad", "Ciudad", "Madrid"], ["cp", "Código postal", "28001"],
-    ["telefono", "Teléfono", "+34 600 000 000"], ["seguimiento", "Nº de seguimiento", "1234567890"], ["tienda", "Nombre de la tienda", "Mi Tienda"]];
-  const EJEMPLO = Object.fromEntries(VARIABLES.map((v) => [v[0], v[2]]));
+  const VARIABLES = [["nombre", "Nombre del cliente"], ["pedido", "Número de pedido"], ["total", "Total del pedido"], ["productos", "Productos"],
+    ["direccion", "Dirección"], ["ciudad", "Ciudad"], ["cp", "Código postal"], ["telefono", "Teléfono"], ["seguimiento", "Nº de seguimiento"], ["tienda", "Nombre de la tienda"]];
   // Como en BotSailor: se escribe #name# y a Meta se le manda {{name}}
   const aLlaves = (t) => String(t || "").replace(/#([a-zA-Z][a-zA-Z0-9_]*)#/g, (m, v) => "{{" + v.toLowerCase() + "}}");
   const aNumerales = (t) => String(t || "").replace(/\{\{\s*([a-zA-Z][a-zA-Z0-9_]*)\s*\}\}/g, "#$1#");
-  const PISTAS_EJ = [[/product|articulo/, "Camiseta azul x1"], [/direccion2|address2|piso/, "2º B"], [/direcc|address|calle/, "Calle Mayor 1"],
-    [/telef|phone|movil/, "+34 600 000 000"], [/seguim|tracking/, "1234567890"], [/ciudad|city|localidad/, "Madrid"], [/zip|^cp|postal/, "28001"],
-    [/provincia|province/, "Madrid"], [/total|precio|price|importe/, "49,90"], [/pedido|order/, "#1001"], [/tienda|shop|store/, "Mi Tienda"], [/nombre|name|cliente/, "María"]];
-  const ejemploDe = (v) => EJEMPLO[v] || (PISTAS_EJ.find((p) => p[0].test(String(v).toLowerCase())) || [])[1] || "";
 
   function estilos() {
     if (document.getElementById("wbt-css")) return;
@@ -1274,16 +1268,16 @@
       .wbt-bur .ft{padding:0 10px 6px;color:#8696a0;font-size:12px}
       .wbt-bur .hr{text-align:right;color:#8696a0;font-size:11px;padding:0 10px 6px}
       .wbt-bur .bt{border-top:1px solid #e9edef;text-align:center;color:#0096de;font-weight:600;padding:9px;font-size:13.5px}
-      .wbt-var{background:#e0f2fe;color:#0369a1;border-radius:4px;padding:0 3px;font-weight:600}
+      .wbt-var{display:inline-block;background:#fff7ed;color:#c2410c;border:1px solid #fdba74;border-radius:5px;padding:0 5px;font-size:11.5px;font-weight:700;line-height:1.5}
       @media (max-width:900px){.wbt-mb{grid-template-columns:1fr}}
     `;
     document.head.appendChild(s);
   }
 
-  // WhatsApp: *negrita* _cursiva_ ~tachado~; las variables se ven con su dato de ejemplo
+  // WhatsApp: *negrita* _cursiva_ ~tachado~; las variables se ven como etiqueta [name] (como BotSailor)
   function formato(t) {
     return esc(aLlaves(t))
-      .replace(/\{\{\s*([^{}]*?)\s*\}\}/g, (m, v) => `<span class="wbt-var" title="#${esc(v)}#">${esc(ejemploDe(v) || "#" + v + "#")}</span>`)
+      .replace(/\{\{\s*([^{}]*?)\s*\}\}/g, (m, v) => `<span class="wbt-var" title="Variable #${esc(v)}#">[${esc(v)}]</span>`)
       .replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/(^|[\s>])_([^_\n]+)_/g, "$1<i>$2</i>").replace(/~([^~\n]+)~/g, "<s>$1</s>");
   }
   function burbuja(d) {
@@ -1379,7 +1373,7 @@
             </div>
           </div>
           <div class="wbt-prev"><div style="font-weight:800;margin-bottom:8px">👁️ Vista previa</div><div id="wbt-vista">${burbuja(d)}</div>
-            <small style="display:block;margin-top:8px;color:#6b7280">Las variables se muestran con un dato de ejemplo.</small>${soloVer ? "" : '<div id="wbt-modelos"></div>'}</div>
+            <small style="display:block;margin-top:8px;color:#6b7280">Las variables se rellenan con los datos del pedido que asignes en el Webhook de Shopify.</small>${soloVer ? "" : '<div id="wbt-modelos"></div>'}</div>
         </div>
         <div style="padding:14px 22px;border-top:1px solid #e5e7eb;display:flex;justify-content:flex-end;align-items:center;gap:10px"><span id="wbt-resumen" style="margin-right:auto;font-size:13px;font-weight:600"></span>
           <button data-cerrar class="wbt-b">${soloVer ? "Cerrar" : "Cancelar"}</button>
