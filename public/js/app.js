@@ -9311,10 +9311,6 @@ function renderStoreCard(store) {
         ? `<button class="btn-secondary" onclick="disableStore(${store.id})">Deshabilitar</button>`
         : `<button class="btn-primary" onclick="openReactivateModal('${store.domain}', ${store.id})">Habilitar</button>`
       }
-      <button onclick="registerWebhooks()"
-        style="padding:7px 12px;border-radius:8px;border:1px solid var(--border);background:var(--input);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">
-        🔗 Registrar webhooks
-      </button>
       <button onclick="diagnosticarTienda(${store.id})"
         style="padding:7px 12px;border-radius:8px;border:1px solid var(--border);background:var(--input);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">
         🩺 Comprobar conexión
@@ -9374,25 +9370,6 @@ function copyWebhookUrl() {
   navigator.clipboard.writeText(url).then(() => showToast("✅ Copiado", "URL del webhook copiada", "#22c55e"));
 }
 window.copyWebhookUrl = copyWebhookUrl;
-
-async function registerWebhooks() {
-  try {
-    showToast("⏳", "Registrando webhooks en Shopify...", "#3b82f6");
-    const res = await fetch(`${API_BASE}/api/shopify/register-webhooks`, {
-      method: "POST",
-      headers: { "Authorization": `Bearer ${getActiveToken()}` },
-    });
-    const data = await res.json();
-    if (res.ok) {
-      const ok = (data.results || []).filter(r => r.ok).length;
-      const fail = (data.results || []).filter(r => !r.ok).length;
-      showToast("✅ Webhooks", `${ok} registrados${fail ? `, ${fail} ya existían` : ""}`, "#22c55e");
-    } else {
-      showToast("⚠️ Error", data.error || "Error registrando webhooks", "#f59e0b");
-    }
-  } catch { showToast("⚠️ Error", "No se pudo conectar", "#ef4444"); }
-}
-window.registerWebhooks = registerWebhooks;
 
 async function listWebhooks() {
   try {

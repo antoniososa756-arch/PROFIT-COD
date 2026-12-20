@@ -1293,56 +1293,6 @@ function copyToken(){
 </html>`;
 }
 
-// ── Registrar webhooks en todas las tiendas activas ────────────────────────
-router.post("/register-webhooks", auth, async (req, res) => {
-  const appUrl = process.env.APP_URL;
-  if (!appUrl) return res.status(500).json({ error: "APP_URL no configurada" });
-
-  const shops = await db.all(
-    "SELECT shop_domain, access_token FROM shops WHERE user_id = $1 AND status = 'active'",
-    [req.user.id]
-  );
-
-  const webhookUrl = `${appUrl}/api/shopify/webhooks/orders`;
-  const topics = ["orders/create", "orders/updated", "fulfillments/create", "fulfillments/update"];
-  const results = [];
-
-  for (const shop of shops) {
-    // Eliminar webhooks existentes con la misma URL para evitar duplicados
-    try {
-      const listRes = await fetch(
-        `https://${shop.shop_domain}/admin/api/2024-10/webhooks.json?limit=250`,
-        { headers: { "X-Shopify-Access-Token": shop.access_token } }
-      );
-      const listData = await listRes.json();
-      for (const wh of listData.webhooks || []) {
-        if (wh.address === webhookUrl) {
-          await fetch(
-            `https://${shop.shop_domain}/admin/api/2024-10/webhooks/${wh.id}.json`,
-            { method: "DELETE", headers: { "X-Shopify-Access-Token": shop.access_token } }
-          );
-        }
-      }
-    } catch {}
-
-    for (const topic of topics) {
-      try {
-        const r = await fetch(`https://${shop.shop_domain}/admin/api/2024-10/webhooks.json`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": shop.access_token },
-          body: JSON.stringify({ webhook: { topic, address: webhookUrl, format: "json" } }),
-        });
-        const data = await r.json();
-        results.push({ shop: shop.shop_domain, topic, ok: !!data.webhook?.id, id: data.webhook?.id });
-      } catch (e) {
-        results.push({ shop: shop.shop_domain, topic, ok: false, error: e.message });
-      }
-    }
-  }
-
-  res.json({ ok: true, webhookUrl, results });
-});
-
 // Lista todos los webhooks registrados en Shopify para cada tienda activa
 router.get("/list-webhooks", auth, async (req, res) => {
   const shops = await db.all(
