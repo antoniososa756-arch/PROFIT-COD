@@ -1875,6 +1875,7 @@ window.wbIco = (function () {
       const t = tpl(), vars = varsDe(t), bots = botonesDe(t);
       const varios = datos.conexiones.length > 1;
       const reglas = cfg.reglas.lista;
+      const arriba = ov.querySelector(".wbt-mb")?.scrollTop || 0;
       ov.innerHTML = `<div class="wbt-mc" style="max-width:1180px">
         <div class="wbt-mh"><b style="font-size:16px">🔗 ${nuevo && !guardado ? "Nuevo flujo" : "Editar flujo"} · Webhook de Shopify</b><button data-cerrar style="border:none;background:none;font-size:24px;cursor:pointer;color:#6b7280;line-height:1">×</button></div>
         <div class="wbt-mb" style="grid-template-columns:minmax(0,1fr) 360px">
@@ -1943,6 +1944,8 @@ window.wbIco = (function () {
         <div class="wbf-pie"><label style="display:flex;align-items:center;gap:10px;font-weight:700"><span class="wbf-sw"><input type="checkbox" id="wbf-activo" ${f.activo ? "checked" : ""}><span></span></span> Flujo activo</label>
           <span style="display:flex;gap:10px"><button class="wbt-b" data-cerrar>Cancelar</button><button class="wbt-b azul" data-guardar>💾 Guardar flujo</button></span></div>
       </div>`;
+      // Volver a donde estaba (al redibujar, la ventana subia arriba del todo)
+      const mb = ov.querySelector(".wbt-mb"); if (mb) mb.scrollTop = arriba;
       pintarVista();
     };
 
