@@ -10257,7 +10257,9 @@ async function submitShopifyConnection() {
         "Content-Type": "application/json",
         Authorization: "Bearer " + getActiveToken(),
       },
-      body: JSON.stringify(clientId && clientSecret ? { shop, clientId, clientSecret } : { shop, accessToken }),
+      // desde: WhatBot no gasta la prueba gratis de ProfitCOD (ver connect-token)
+      body: JSON.stringify({ ...(clientId && clientSecret ? { shop, clientId, clientSecret } : { shop, accessToken }),
+        desde: window.__currentRoute?.type === "whatbot" ? "whatbot" : "profitcod" }),
     });
 
     const data = await res.json();

@@ -214,8 +214,10 @@ if (!appSecret) appSecret = process.env.SHOPIFY_API_SECRET || "";
       });
     }
 
-    // Auto-arrancar trial de 30 días si el usuario aún no tiene trial ni plan activo
-    await autoStartTrial(userId);
+    // Auto-arrancar la prueba de ProfitCOD si aún no tiene prueba ni plan activo.
+    // Conectando desde WhatBot no: el cliente puede tener solo WhatBot y debe
+    // conservar la prueba de ProfitCOD para cuando entre a ProfitCOD.
+    if (req.body.desde !== "whatbot") await autoStartTrial(userId);
 
     res.json({ ok: true, shop: { name: data.shop.name, domain: myshopifyDomain, status: "active", lastSync: new Date().toISOString() } });
 
