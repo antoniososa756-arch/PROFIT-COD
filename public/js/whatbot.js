@@ -1891,11 +1891,11 @@
               ${origen === "real" ? `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="wbt-b" data-esperar>${esperando ? "⏹ Dejar de esperar" : muestra ? "↻ Volver a capturar" : "✓ Capturar respuesta del webhook"}</button>
                 <span style="font-size:12.5px;color:#6b7280">${esperando ? "⏳ Esperando datos… haz ahora un pedido en tu tienda (o un pedido de prueba)." : "Pulsa capturar y haz un pedido en tu tienda: sus datos se cargarán aquí."}</span></div>`
               : `<textarea class="wbt-in" id="wbf-json" style="min-height:120px;font-family:ui-monospace,Consolas,monospace;font-size:12px" placeholder='{ "name": "#1001", "billing_address": { "phone": "+34600000000" } }'></textarea><div><button class="wbt-b" data-usarjson>Usar este JSON</button></div>`}
-              <div class="wbf-dato">${muestra ? `✅ Pedido de muestra: <b>${esc(muestra.name || muestra.id || "—")}</b>${f.muestra_at ? " · recibido el " + esc(new Date(f.muestra_at).toLocaleString("es-ES")) : ""}` : "Aún no se han capturado datos."}</div>
+              <div class="wbf-dato">${muestra ? `✅ Pedido de muestra: <b>${esc(muestra.name || muestra.id || "—")}</b>${f.muestra_at ? " · recibido el " + esc(new Date(f.muestra_at).toLocaleString("es-ES")) : ""}` : "Aún no se han capturado datos. Cuando lleguen, aparecerán aquí abajo los pasos para asignar los datos, la espera y las condiciones."}</div>
             </div>
 
-            <div class="wbt-sec"><b>🧩 Asignar los datos del webhook</b><small>Elige de qué campo de los datos capturados sale cada dato del template.</small>
-              ${!muestra ? '<div class="wbf-help">Primero captura la respuesta del webhook (o pega un JSON) para poder asignar los campos.</div>' : `<div>
+            ${muestra ? `<div class="wbt-sec"><b>🧩 Asignar los datos del webhook</b><small>Elige de qué campo de los datos capturados sale cada dato del template.</small>
+              <div>
                 ${fila("telefono", "📞 Teléfono *", "tel", false, false)}
                 ${vars.map((v) => fila("var:" + v, "# Variable: " + esc(v) + " *", "")).join("")}
                 ${!t ? '<div class="wbf-res" style="padding:8px 0">Elige un template para ver sus variables.</div>' : !vars.length ? '<div class="wbf-res" style="padding:8px 0">Este template no tiene variables.</div>' : ""}
@@ -1903,7 +1903,7 @@
                   <select class="wbt-in" data-boton="${b.i}" style="grid-column:1/-1"><option value="">Responder con la respuesta automática que se llame “${esc(b.text)}” (o con esa palabra clave)</option>
                   ${respuestas.map((r) => `<option value="${r.id}" ${Number(cfg.botones[b.i]) === r.id ? "selected" : ""}>Respuesta automática: ${esc(r.titulo)}</option>`).join("")}</select></div>`).join("")}
                 ${fila("nombre_contacto", "👤 Nombre del contacto en el chat", "con")}
-              </div>`}
+              </div>
               <label style="flex-direction:row;align-items:center;gap:8px;font-weight:500;font-size:12.5px;color:#6b7280">Si el teléfono no trae prefijo, se usa el del país del pedido; si no hay país: +<input class="wbt-in" id="wbf-prefijo" value="${esc(cfg.prefijo)}" style="width:70px;height:32px" maxlength="4"></label>
             </div>
 
@@ -1912,7 +1912,7 @@
               <small>0 = se envía al momento.</small>
             </div>
 
-            <div class="wbt-sec"><div style="display:flex;justify-content:space-between;align-items:center"><b>🔎 Enviar solo si se cumplen estas condiciones</b><button class="wbt-b" data-regla style="height:32px" ${muestra ? "" : "disabled"}>+ Añadir regla</button></div>
+            <div class="wbt-sec"><div style="display:flex;justify-content:space-between;align-items:center"><b>🔎 Enviar solo si se cumplen estas condiciones</b><button class="wbt-b" data-regla style="height:32px">+ Añadir regla</button></div>
               ${reglas.length ? `<div class="wbf-radio"><label><input type="radio" name="wbf-modo" value="alguna" ${cfg.reglas.modo !== "todas" ? "checked" : ""}> Enviar si se cumple <b>alguna</b> regla</label>
                 <label><input type="radio" name="wbf-modo" value="todas" ${cfg.reglas.modo === "todas" ? "checked" : ""}> Enviar solo si se cumplen <b>todas</b></label></div>
                 ${reglas.map((r, i) => `<div class="wbf-regla" data-regla-i="${i}">${dd("r:" + i, r, false)}
@@ -1921,13 +1921,13 @@
                   <span class="wbf-ok" data-rok="${i}"></span><button class="wbf-x" data-rquitar="${i}" title="Quitar">✕</button></div>`).join("")}`
                 : '<small>Sin reglas: se envía con todos los pedidos. Ejemplo: <b>payment_gateway_names>0</b> igual a <b>Cash on Delivery (COD)</b> para escribir solo a los pedidos contra reembolso, o <b>tags</b> contiene <b>COD</b>.</small>'}
               <div id="wbf-cumple"></div>
-            </div>
+            </div>` : ""}
           </div>
           <div class="wbt-prev" style="display:flex;flex-direction:column;gap:12px">
             <b style="font-size:14px">Vista previa ${muestra ? "con el pedido de muestra" : ""}</b>
             <div id="wbf-prev"></div>
-            <div class="wbt-sec"><b>📲 Enviar una prueba</b><small>Manda ya el template con el pedido de muestra (sin mirar las condiciones). Guarda antes los cambios.</small>
-              <input class="wbt-in" id="wbf-tel" placeholder="+34 600 000 000"><button class="wbt-b" data-prueba>Enviar prueba</button></div>
+            ${muestra ? `<div class="wbt-sec"><b>📲 Enviar una prueba</b><small>Manda ya el template con el pedido de muestra (sin mirar las condiciones). Guarda antes los cambios.</small>
+              <input class="wbt-in" id="wbf-tel" placeholder="+34 600 000 000"><button class="wbt-b" data-prueba>Enviar prueba</button></div>` : ""}
           </div>
         </div>
         <div class="wbf-pie"><label style="display:flex;align-items:center;gap:10px;font-weight:700"><span class="wbf-sw"><input type="checkbox" id="wbf-activo" ${f.activo ? "checked" : ""}><span></span></span> Flujo activo</label>
