@@ -820,6 +820,11 @@ window.wbIco = (function () {
     s.id = "wb-int-css";
     s.textContent = `
       .wbi{display:flex;flex-direction:column;gap:22px}
+      .wbi[hidden]{display:none}
+      .wbi-tabs{display:flex;gap:6px;border-bottom:1px solid var(--border);margin-bottom:20px;flex-wrap:wrap}
+      .wbi-tab{border:none;background:none;font:inherit;font-size:14px;font-weight:700;color:#6b7280;padding:10px 14px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;display:flex;align-items:center;gap:7px}
+      .wbi-tab svg{width:17px;height:17px}
+      .wbi-tab.on{color:#0284c7;border-bottom-color:#0ea5e9}
       .wbi-hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);border:1px solid var(--border);border-radius:18px;overflow:hidden;background:#fff}
       body.dark .wbi-hero{background:var(--card)}
       .wbi-izq{padding:34px 36px;display:flex;flex-direction:column;gap:18px;background:linear-gradient(135deg,#f0fdf4 0%,#f0f9ff 100%)}
@@ -902,13 +907,19 @@ window.wbIco = (function () {
 
   const aviso = (t, m, error) => (typeof showToast === "function" ? showToast(t, m, error ? "#dc2626" : "#0ea5e9") : alert(m));
 
-  window.wbRenderIntegraciones = function (box) {
+  // sub = "shopify": abre directamente la pestaña de tiendas (p. ej. al volver de conectar una)
+  window.wbRenderIntegraciones = function (box, sub) {
     estilos();
     box.className = "card";
     box.style.padding = "0";
     box.style.border = "none";
     box.style.background = "transparent";
     box.innerHTML = `
+      <div class="wbi-tabs">
+        <button class="wbi-tab" data-wbitab="whatsapp">${WA} WhatsApp</button>
+        <button class="wbi-tab" data-wbitab="shopify"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg> Tiendas Shopify</button>
+      </div>
+      <div id="wbi-shopify" hidden></div>
       <div class="wbi">
         <div class="wbi-hero">
           <div class="wbi-izq">
@@ -939,6 +950,20 @@ window.wbIco = (function () {
         </div>
       </div>`;
     refrescar(box);
+
+    // Tiendas Shopify: las mismas de ProfitCOD (Integraciones > Tiendas); se conectan una sola vez para las dos apps
+    const pestana = (p) => {
+      box.querySelectorAll(".wbi-tab").forEach((t) => t.classList.toggle("on", t.dataset.wbitab === p));
+      box.querySelector(".wbi").hidden = p !== "whatsapp";
+      const sh = box.querySelector("#wbi-shopify");
+      sh.hidden = p !== "shopify";
+      if (p === "shopify" && window.pintarTiendasShopify) window.pintarTiendasShopify(sh);
+    };
+    box.querySelector(".wbi-tabs").addEventListener("click", (e) => {
+      const t = e.target.closest("[data-wbitab]");
+      if (t) pestana(t.dataset.wbitab);
+    });
+    pestana(sub === "shopify" ? "shopify" : "whatsapp");
 
     box.querySelector(".wbi").addEventListener("click", (e) => {
       if (e.target.closest("#wbi-conectar")) { conectarWhatsApp(box, false); return; }
@@ -2318,7 +2343,10 @@ window.wbIco = (function () {
     const sus = est.suscripcion;
     const mio = sus && sus.activa && sus.plan ? sus.plan.id : null;
     let h = "";
-    if (sus && sus.plan) {
+    if (admin) {
+      h += `<div class="wbp-caja"><div class="wbp-tit">Vista previa de los planes</div>
+        <div class="wbp-sub">Así ven los planes tus clientes. Las cuentas de administrador no pagan WhatBot: solo ven y gestionan. Las cuentas de apoyo nunca ven esta pantalla; usan el plan de la cuenta que las creó.</div></div>`;
+    } else if (sus && sus.plan) {
       const [txt, cls] = ESTADOS[sus.estado] || [sus.estado, "aviso"];
       const fin = sus.estado === "canceled" ? "" : sus.plan_pendiente
         ? `El <b>${dia(sus.periodo_fin)}</b> pasarás al plan ${esc(sus.plan_pendiente.nombre)} (${euros(sus.plan_pendiente.precio)}/mes).`
@@ -2336,7 +2364,7 @@ window.wbIco = (function () {
       h += `<div class="wbp-caja"><div class="wbp-tit">Elige tu plan de WhatBot</div>
         <div class="wbp-sub">WhatBot se contrata aparte de ProfitCOD: puedes tener solo uno de los dos o ambos, con la misma cuenta. Se paga mes a mes y puedes cancelar cuando quieras.</div></div>`;
     }
-    if (mio) h += htmlUso(est.uso);
+    if (mio && !admin) h += htmlUso(est.uso);
     if (!est.pagos_listos) {
       h += `<div class="wbp-nota">${admin ? "Los pagos de WhatBot aún no están activos: completa las claves y los dos Price ID en la pestaña <b>Stripe</b>." : "Los pagos de WhatBot aún no están disponibles. Vuelve a intentarlo más tarde."}</div>`;
     }
@@ -2345,7 +2373,7 @@ window.wbIco = (function () {
       const dest = p.id === "ilimitado";
       const cinta = es ? "Tu plan" : dest ? "Sin límites" : "";
       const pend = sus && sus.plan_pendiente;
-      const boton = es && pend
+      const boton = admin ? "" : es && pend
         ? `<button class="wbp-btn verde" data-contratar="${p.id}">Quedarme en ${esc(p.nombre)}</button>`
         : pend && pend.id === p.id
         ? `<button class="wbp-btn sec" disabled>Empieza el ${dia(sus.periodo_fin)}</button>`

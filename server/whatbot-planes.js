@@ -174,9 +174,14 @@ const aPlan = (k) => ({ id: k, nombre: PLANES[k].nombre, precio: PLANES[k].preci
 // ---------------- Rutas (con auth) ----------------
 const router = express.Router();
 const soloAdmin = (req, res, next) => (req.user?.role === "admin" ? next() : res.status(403).json({ error: "Solo el administrador" }));
+// Las cuentas de apoyo nunca ven los planes (usan el de su creador)
+const sinApoyo = (req, res, next) => (req.user?.role === "apoyo" ? res.status(403).json({ error: "Las cuentas de apoyo usan el plan de la cuenta principal." }) : next());
+// Contratar: solo clientes (el administrador no paga WhatBot)
+const soloCliente = (req, res, next) => (req.user?.role === "cliente" ? next()
+  : res.status(403).json({ error: req.user?.role === "admin" ? "Las cuentas de administrador no pagan WhatBot." : "Las cuentas de apoyo usan el plan de la cuenta principal." }));
 
 // Planes + plan del usuario + chats nuevos usados este mes
-router.get("/estado", async (req, res) => {
+router.get("/estado", sinApoyo, async (req, res) => {
   try {
     const c = await config();
     const s = await sincronizar(req.user.id, await suscripcionDe(req.user.id));
@@ -195,7 +200,7 @@ router.get("/estado", async (req, res) => {
 });
 
 // Contratar o cambiar de plan
-router.post("/suscribir", async (req, res) => {
+router.post("/suscribir", soloCliente, async (req, res) => {
   try {
     const plan = req.body?.plan;
     if (!PLANES[plan]) return res.status(400).json({ error: "Plan no válido" });
@@ -282,7 +287,7 @@ router.post("/suscribir", async (req, res) => {
 });
 
 // Portal de Stripe: tarjeta, facturas y cancelar
-router.post("/portal", async (req, res) => {
+router.post("/portal", soloCliente, async (req, res) => {
   try {
     const s = await suscripcionDe(req.user.id);
     if (!s?.stripe_customer_id) return res.status(400).json({ error: "Aún no tienes ningún plan de WhatBot." });

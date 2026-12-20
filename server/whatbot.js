@@ -476,10 +476,18 @@ async function webhookRecibir(req, res) {
 // ---------------- API para el panel ----------------
 const router = express.Router();
 
-// WhatBot en construccion: solo el admin
-router.use((req, res, next) => {
-  if (req.user?.role !== "admin") return res.status(403).json({ error: "WhatBot aún no está disponible" });
-  next();
+// Acceso: el admin (y sus cuentas de apoyo) siempre, sin pagar. Clientes: cuando
+// WhatBot se abra a clientes, solo con el plan de WhatBot al día; sus cuentas de
+// apoyo usan el plan de la cuenta que las creó (req.user.id ya es el del creador)
+// y se bloquean si este deja de pagar.
+const ABIERTO_A_CLIENTES = false;
+router.use(async (req, res, next) => {
+  if (req.user?.role === "admin" || req.user?.parent_role === "admin") return next();
+  if (!ABIERTO_A_CLIENTES) return res.status(403).json({ error: "WhatBot aún no está disponible" });
+  try { if (await require("./whatbot-planes").tienePlan(req.user.id)) return next(); } catch (e) {}
+  res.status(402).json({ code: "PLAN_WHATBOT", error: req.user?.role === "apoyo"
+    ? "La cuenta principal no tiene un plan de WhatBot activo. Pídele que lo renueve."
+    : "Necesitas un plan de WhatBot activo para usarlo." });
 });
 
 router.get("/config", (req, res) => {

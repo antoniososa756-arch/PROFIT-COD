@@ -1146,10 +1146,15 @@ function loadApp(section) {
         <div class="menu-item" data-wb="automatizaciones">
           <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Automatizaciones
         </div>
+        ${currentUser.role === "Administrador" || currentUser.role === "Cliente" ? `
+        <div class="divider"></div>
+        <div class="menu-item" data-wb="cuentas">➕ Crear cuenta</div>
+        ${currentUser.role === "Cliente" ? '<div class="menu-item" data-wb="equipo">👥 Mi equipo</div>' : ""}` : ""}
+        ${currentUser.role !== "Apoyo" ? `
         <div class="divider"></div>
         <div class="menu-item" data-wb="plan">
           ${icons["plan"] || ""}Plan de facturación
-        </div>
+        </div>` : ""}
         <div class="spacer"></div>
       </div>
       <div style="padding:8px 4px;border-top:1px solid var(--border);text-align:center;font-size:10px;color:var(--muted);line-height:1.4;">
@@ -2825,7 +2830,7 @@ function marcarApp(app) {
 
 function cambiarApp(app) {
   if (app === "profitcod") {
-    setSection(localStorage.getItem("section") || "metricas");
+    setSection(localStorage.getItem("section") || "metricas", { app: "profitcod" });
     return;
   }
   if (currentUser?.role !== "Administrador") {
@@ -2837,14 +2842,20 @@ function cambiarApp(app) {
 
 const WB_SECCIONES = {
   chat:          { titulo: "Chat",                sub: "Conversaciones de WhatsApp con tus clientes" },
-  integraciones: { titulo: "Integraciones",       sub: "Conecta tu número de WhatsApp Business" },
+  integraciones: { titulo: "Integraciones",       sub: "Conecta tu número de WhatsApp Business y tus tiendas Shopify" },
   automatizaciones: { titulo: "Automatizaciones", sub: "Mensajes automáticos según el estado del pedido" },
   plan:          { titulo: "Plan de facturación", sub: "Tu plan de WhatBot" },
+  // Pantallas compartidas con ProfitCOD (mismas cuentas, mismos datos): se pintan con setSection
+  cuentas:       { titulo: "Crear cuenta",        sub: "Alta de nueva cuenta", profit: "crear-cliente" },
+  equipo:        { titulo: "Mi equipo",           sub: "Gestiona las cuentas de apoyo de tu equipo", profit: "mi-equipo" },
 };
 
-function abrirWhatbot(sec) {
+function abrirWhatbot(sec, sub) {
   if (currentUser?.role !== "Administrador") { avisoWhatbotProximamente(); return; }
   if (!WB_SECCIONES[sec]) sec = "chat";
+  // Las cuentas de apoyo nunca ven el plan de facturación
+  if (currentUser?.role === "Apoyo" && sec === "plan") sec = "chat";
+  if (WB_SECCIONES[sec].profit) { setSection(WB_SECCIONES[sec].profit, { app: "whatbot", wb: sec }); return; }
   localStorage.setItem("wbSection", sec);
   gePestanaQuitar();
   geBotonFlotante(null);
@@ -2867,7 +2878,7 @@ function abrirWhatbot(sec) {
     uiEntrada(box);
     limpiarCajaWhatbot(box);
     box.dataset.wb = "1";
-    RENDER_WB[sec](box);
+    RENDER_WB[sec](box, sub);
   }
   closeAllDrops();
   closeSearchDrop();
@@ -2889,8 +2900,18 @@ function avisoWhatbotProximamente() {
   document.body.appendChild(ov);
 }
 
-function setSection(id) {
-  marcarApp("profitcod");
+function setSection(id, opts) {
+  // Dentro de WhatBot, las pantallas compartidas con ProfitCOD (cuentas, tiendas
+  // Shopify) se quedan en WhatBot: mismas cuentas y mismos datos en las dos apps
+  const rutaWb = window.__currentRoute?.type === "whatbot" ? window.__currentRoute.id : null;
+  if (!opts && rutaWb) {
+    if (id === "tiendas" && rutaWb === "integraciones") { abrirWhatbot("integraciones", "shopify"); return; }
+    const k = Object.keys(WB_SECCIONES).find((x) => WB_SECCIONES[x].profit === id);
+    if (k) opts = { app: "whatbot", wb: k };
+  }
+  const enWb = opts?.app === "whatbot";
+  marcarApp(enWb ? "whatbot" : "profitcod");
+  if (enWb) limpiarCajaWhatbot(document.getElementById("cardBox"));
   gePestanaQuitar(); // pestaña de la etiqueta de Gestión Ecom (vive fuera de cardBox)
   geBotonFlotante(null); // botón "Confirmar pedido" del detalle
   // Cuentas apoyo nunca pueden ver el plan de facturación
@@ -2911,12 +2932,12 @@ function setSection(id) {
   // Cancelar las cargas pesadas de la sección anterior (ver window.fetch arriba)
   try { window.__seccionAbort?.abort(); } catch {}
   window.__seccionAbort = new AbortController();
-  localStorage.setItem("section", id);
-  window.__currentRoute = { type: "section", id };
-  _syncUrlForRoute("/" + id);
+  localStorage.setItem(enWb ? "wbSection" : "section", enWb ? opts.wb : id);
+  window.__currentRoute = enWb ? { type: "whatbot", id: opts.wb } : { type: "section", id };
+  _syncUrlForRoute(enWb ? "/whatbot/" + opts.wb : "/" + id);
 
   document.querySelectorAll(".menu-item").forEach((i) => i.classList.remove("active"));
-  const activeEl = document.querySelector('.menu-item[data-id="' + id + '"]');
+  const activeEl = document.querySelector(enWb ? '.menu-item[data-wb="' + opts.wb + '"]' : '.menu-item[data-id="' + id + '"]');
   if (activeEl) activeEl.classList.add("active");
 
   const t = document.getElementById("title");
@@ -2935,7 +2956,7 @@ function setSection(id) {
 // BLOQUEO POR PLAN CADUCADO
 // Clientes sin plan activo ven pantalla de renovación en todas las secciones excepto "plan"
 // =========================
-if (id !== "plan" && currentUser.role !== "Administrador") {
+if (id !== "plan" && currentUser.role !== "Administrador" && !enWb) {
   const up = window.__userPlan || {};
 
 // Si el plan aún no ha cargado, mostrar spinner y esperar
@@ -4491,52 +4512,7 @@ if (id === "tiendas") {
     const content = document.getElementById("integraciones-content");
     if (!content) return;
 
-    if (tab === "tiendas") {
-      content.innerHTML = `
-        <div class="card">
-          <div style="display:flex; justify-content:flex-end; gap:10px; margin-bottom:20px;">
-            <button class="btn-primary" onclick="openShopifyConnect()" style="display:inline-flex;align-items:center;gap:8px;">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
-              Conectar tienda Shopify
-            </button>
-          </div>
-          <details style="background:var(--input);border:1px solid var(--border);border-radius:12px;margin-bottom:20px;overflow:hidden;">
-            <summary style="display:flex;align-items:center;gap:8px;padding:14px 18px;cursor:pointer;list-style:none;user-select:none;">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-              <span style="font-size:13px;font-weight:700;color:var(--text);flex:1;">¿Cómo crear tu app en Shopify para conectar la tienda?</span>
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transition:transform .2s;" class="chevron-token"><polyline points="6 9 12 15 18 9"/></svg>
-            </summary>
-            <div style="padding:0 18px 18px;font-size:13px;color:var(--muted);line-height:1.8;">
-              <p style="margin-bottom:12px;"><strong style="color:var(--text);">1.</strong> Accede a <a href="https://dev.shopify.com/dashboard/" target="_blank" style="color:#2563eb;font-weight:600;text-decoration:none;">dev.shopify.com</a> con la <strong style="color:var(--text);">misma cuenta / organización de tu tienda</strong>, crea una nueva app (o selecciona la existente) y crea una versión rellenando cada campo así:</p>
-              <div style="display:flex;flex-direction:column;gap:8px;">
-                <div style="background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 14px;">
-                  <span style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;">Nombre de la app</span>
-                  <p style="margin-top:3px;color:var(--text);">El que quieras, ej: <code style="background:var(--input);padding:1px 6px;border-radius:4px;font-size:12px;">PFCOD</code></p>
-                </div>
-                <div style="background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 14px;">
-                  <span style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;">Alcances (Scopes)</span>
-                  <p style="margin-top:3px;color:var(--text);word-break:break-all;"><code style="background:var(--input);padding:1px 6px;border-radius:4px;font-size:12px;">read_fulfillments,write_fulfillments,read_orders,write_orders,read_products,write_products${puedeVerLeads() ? ",write_script_tags" : ""}</code></p>
-                  ${puedeVerLeads() ? `<p style="margin-top:6px;color:var(--muted);font-size:12px;">El último permiso (<code style="background:var(--input);padding:1px 4px;border-radius:4px;">write_script_tags</code>) es opcional, solo hace falta si quieres usar "Leads COD" para ver en vivo quién está llenando el formulario de pago contra reembolso.</p>` : ""}
-                </div>
-                <div style="background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 14px;">
-                  <span style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;">URL de la app</span>
-                  <p style="margin-top:3px;color:var(--text);"><code style="background:var(--input);padding:1px 6px;border-radius:4px;font-size:12px;">https://profitcod.com</code></p>
-                </div>
-                <div style="background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 14px;">
-                  <span style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;">URL de preferencias (opcional)</span>
-                  <p style="margin-top:3px;color:var(--text);"><code style="background:var(--input);padding:1px 6px;border-radius:4px;font-size:12px;">https://profitcod.com</code></p>
-                </div>
-              </div>
-              <p style="margin-top:12px;"><strong style="color:var(--text);">2.</strong> Publica la versión (<em>Release</em>) e <strong style="color:var(--text);">instala la app en tu tienda</strong> desde el Dev Dashboard.</p>
-              <p style="margin-top:4px;"><strong style="color:var(--text);">3.</strong> En la app → <em>Configuración (Settings)</em>, copia el <strong style="color:var(--text);">Client ID</strong> y el <strong style="color:var(--text);">Client secret</strong> y pégalos en <strong style="color:var(--text);">Conectar tienda Shopify</strong>.</p>
-              <p style="margin-top:4px;">No hace falta copiar ningún token: ProfitCOD lo pide a Shopify y lo renueva solo.</p>
-            </div>
-          </details>
-          <div id="storesGrid" class="stores-grid"></div>
-        </div>
-      `;
-      fetchStores();
-    }
+    if (tab === "tiendas") pintarTiendasShopify(content);
 
     // Cualquier ventana "Gestionar" abierta pertenece a la vista anterior.
     document.querySelectorAll(".integ-modal").forEach(m => m.remove());
@@ -9145,6 +9121,56 @@ function closeShopifyStep4() {
 }
 
 window.closeShopifyStep4 = closeShopifyStep4;
+
+// Tiendas Shopify conectadas (Integraciones). La usan ProfitCOD y WhatBot: las
+// mismas tiendas para las dos apps, se conectan una sola vez.
+function pintarTiendasShopify(content) {
+  content.innerHTML = `
+    <div class="card">
+      <div style="display:flex; justify-content:flex-end; gap:10px; margin-bottom:20px;">
+        <button class="btn-primary" onclick="openShopifyConnect()" style="display:inline-flex;align-items:center;gap:8px;">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          Conectar tienda Shopify
+        </button>
+      </div>
+      <details style="background:var(--input);border:1px solid var(--border);border-radius:12px;margin-bottom:20px;overflow:hidden;">
+        <summary style="display:flex;align-items:center;gap:8px;padding:14px 18px;cursor:pointer;list-style:none;user-select:none;">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <span style="font-size:13px;font-weight:700;color:var(--text);flex:1;">¿Cómo crear tu app en Shopify para conectar la tienda?</span>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transition:transform .2s;" class="chevron-token"><polyline points="6 9 12 15 18 9"/></svg>
+        </summary>
+        <div style="padding:0 18px 18px;font-size:13px;color:var(--muted);line-height:1.8;">
+          <p style="margin-bottom:12px;"><strong style="color:var(--text);">1.</strong> Accede a <a href="https://dev.shopify.com/dashboard/" target="_blank" style="color:#2563eb;font-weight:600;text-decoration:none;">dev.shopify.com</a> con la <strong style="color:var(--text);">misma cuenta / organización de tu tienda</strong>, crea una nueva app (o selecciona la existente) y crea una versión rellenando cada campo así:</p>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div style="background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 14px;">
+              <span style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;">Nombre de la app</span>
+              <p style="margin-top:3px;color:var(--text);">El que quieras, ej: <code style="background:var(--input);padding:1px 6px;border-radius:4px;font-size:12px;">PFCOD</code></p>
+            </div>
+            <div style="background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 14px;">
+              <span style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;">Alcances (Scopes)</span>
+              <p style="margin-top:3px;color:var(--text);word-break:break-all;"><code style="background:var(--input);padding:1px 6px;border-radius:4px;font-size:12px;">read_fulfillments,write_fulfillments,read_orders,write_orders,read_products,write_products${puedeVerLeads() ? ",write_script_tags" : ""}</code></p>
+              ${puedeVerLeads() ? `<p style="margin-top:6px;color:var(--muted);font-size:12px;">El último permiso (<code style="background:var(--input);padding:1px 4px;border-radius:4px;">write_script_tags</code>) es opcional, solo hace falta si quieres usar "Leads COD" para ver en vivo quién está llenando el formulario de pago contra reembolso.</p>` : ""}
+            </div>
+            <div style="background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 14px;">
+              <span style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;">URL de la app</span>
+              <p style="margin-top:3px;color:var(--text);"><code style="background:var(--input);padding:1px 6px;border-radius:4px;font-size:12px;">https://profitcod.com</code></p>
+            </div>
+            <div style="background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 14px;">
+              <span style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;">URL de preferencias (opcional)</span>
+              <p style="margin-top:3px;color:var(--text);"><code style="background:var(--input);padding:1px 6px;border-radius:4px;font-size:12px;">https://profitcod.com</code></p>
+            </div>
+          </div>
+          <p style="margin-top:12px;"><strong style="color:var(--text);">2.</strong> Publica la versión (<em>Release</em>) e <strong style="color:var(--text);">instala la app en tu tienda</strong> desde el Dev Dashboard.</p>
+          <p style="margin-top:4px;"><strong style="color:var(--text);">3.</strong> En la app → <em>Configuración (Settings)</em>, copia el <strong style="color:var(--text);">Client ID</strong> y el <strong style="color:var(--text);">Client secret</strong> y pégalos en <strong style="color:var(--text);">Conectar tienda Shopify</strong>.</p>
+          <p style="margin-top:4px;">No hace falta copiar ningún token: ProfitCOD lo pide a Shopify y lo renueva solo.</p>
+        </div>
+      </details>
+      <div id="storesGrid" class="stores-grid"></div>
+    </div>
+  `;
+  fetchStores();
+}
+window.pintarTiendasShopify = pintarTiendasShopify;
 
 async function fetchStores() {
   const grid = document.getElementById("storesGrid");
