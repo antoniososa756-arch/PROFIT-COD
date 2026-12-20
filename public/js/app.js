@@ -1300,10 +1300,8 @@ function loadApp(section) {
     });
 
     // "whatbot:chat" = recarga estando en WhatBot (URL /whatbot/chat)
-    if (String(section).startsWith("whatbot:")) {
-      if (currentUser?.role === "Administrador") abrirWhatbot(section.slice(8));
-      else setSection(localStorage.getItem("section") || "metricas");
-    } else setSection(section);
+    if (String(section).startsWith("whatbot:")) abrirWhatbot(section.slice(8));
+    else setSection(section);
     ensureOutsideClose();
     loadSidebarReembolsos();
     updateOrderLimitBanner();
@@ -2833,10 +2831,6 @@ function cambiarApp(app) {
     setSection(localStorage.getItem("section") || "metricas", { app: "profitcod" });
     return;
   }
-  if (currentUser?.role !== "Administrador") {
-    avisoWhatbotProximamente();
-    return;
-  }
   abrirWhatbot(localStorage.getItem("wbSection") || "chat");
 }
 
@@ -2850,12 +2844,39 @@ const WB_SECCIONES = {
   equipo:        { titulo: "Mi equipo",           sub: "Gestiona las cuentas de apoyo de tu equipo", profit: "mi-equipo" },
 };
 
-function abrirWhatbot(sec, sub) {
-  if (currentUser?.role !== "Administrador") { avisoWhatbotProximamente(); return; }
+// Quién entra en WhatBot lo decide el servidor (acceso() en whatbot-planes.js):
+// el admin y sus cuentas de apoyo siempre, sin pagar; los clientes solo con plan
+// de WhatBot (no hay días gratis) y sus cuentas de apoyo con el plan de su creador.
+let __wbAcceso = null;
+async function accesoWhatbot() {
+  if (currentUser?.role === "Administrador" || currentUser?.apoyoDeAdmin) return { ok: true, abierto: true };
+  if (__wbAcceso && Date.now() - __wbAcceso.t < 60000) return __wbAcceso;
+  try {
+    const r = await fetch(`${API_BASE}/api/whatbot-planes/acceso`, { headers: { Authorization: "Bearer " + getActiveToken() } });
+    __wbAcceso = { ...(await r.json()), t: Date.now() };
+    return __wbAcceso;
+  } catch { return { ok: false, abierto: false }; }
+}
+// Tras pagar el plan (lo llama la pantalla de planes): volver a preguntar
+window.wbAccesoRefrescar = () => { __wbAcceso = null; };
+
+async function abrirWhatbot(sec, sub) {
+  const acc = await accesoWhatbot();
+  if (!acc.abierto) {
+    avisoWhatbotProximamente();
+    if (!window.__currentRoute || window.__currentRoute.type === "whatbot") setSection(localStorage.getItem("section") || "metricas", { app: "profitcod" });
+    return;
+  }
   if (!WB_SECCIONES[sec]) sec = "chat";
   // Las cuentas de apoyo nunca ven el plan de facturación
   if (currentUser?.role === "Apoyo" && sec === "plan") sec = "chat";
-  if (WB_SECCIONES[sec].profit) { setSection(WB_SECCIONES[sec].profit, { app: "whatbot", wb: sec }); return; }
+  // Sin plan de WhatBot: el cliente solo puede ir a elegir plan; su cuenta de apoyo queda bloqueada
+  const bloqueado = !acc.ok && currentUser?.role === "Apoyo";
+  if (!acc.ok && !bloqueado && sec !== "plan") {
+    if (typeof showToast === "function") showToast("Elige tu plan de WhatBot", acc.motivo || "", "#0ea5e9");
+    sec = "plan";
+  }
+  if (WB_SECCIONES[sec].profit && !bloqueado) { setSection(WB_SECCIONES[sec].profit, { app: "whatbot", wb: sec }); return; }
   localStorage.setItem("wbSection", sec);
   gePestanaQuitar();
   geBotonFlotante(null);
@@ -2874,7 +2895,20 @@ function abrirWhatbot(sec, sub) {
   if (c) c.textContent = info.titulo;
   const box = document.getElementById("cardBox");
   const RENDER_WB = { chat: window.wbRenderChat, integraciones: window.wbRenderIntegraciones, automatizaciones: window.wbRenderAutomatizaciones, plan: window.wbRenderPlan };
-  if (box && typeof RENDER_WB[sec] === "function") {
+  if (box && bloqueado) {
+    uiEntrada(box);
+    limpiarCajaWhatbot(box);
+    box.className = "card";
+    if (t) t.textContent = "Acceso no disponible";
+    if (s) s.textContent = "";
+    if (c) c.textContent = "Acceso no disponible";
+    box.innerHTML = `
+      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:64px 24px;text-align:center;gap:16px;">
+        <svg viewBox="0 0 24 24" width="52" height="52" fill="none" stroke="#f59e0b" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <div style="font-size:20px;font-weight:800;">Plan de WhatBot inactivo</div>
+        <div style="font-size:14px;color:var(--muted);max-width:420px;line-height:1.7;">${escapeHtml(acc.motivo || "La cuenta principal no tiene un plan de WhatBot activo.")}</div>
+      </div>`;
+  } else if (box && typeof RENDER_WB[sec] === "function") {
     uiEntrada(box);
     limpiarCajaWhatbot(box);
     box.dataset.wb = "1";

@@ -2362,7 +2362,7 @@ window.wbIco = (function () {
       </div>`;
     } else {
       h += `<div class="wbp-caja"><div class="wbp-tit">Elige tu plan de WhatBot</div>
-        <div class="wbp-sub">WhatBot se contrata aparte de ProfitCOD: puedes tener solo uno de los dos o ambos, con la misma cuenta. Se paga mes a mes y puedes cancelar cuando quieras.</div></div>`;
+        <div class="wbp-sub">WhatBot no tiene días de prueba: elige un plan para empezar a usarlo. Se contrata aparte de ProfitCOD (puedes tener uno de los dos o ambos, con la misma cuenta).<br>Hoy pagas solo la parte proporcional de lo que queda de mes y, desde el día 1, el mes completo. Puedes cancelar cuando quieras.</div></div>`;
     }
     if (mio && !admin) h += htmlUso(est.uso);
     if (!est.pagos_listos) {
@@ -2388,7 +2388,7 @@ window.wbIco = (function () {
         ${boton}
       </div>`;
     }).join("")}</div>
-    <div class="wbp-sub" style="text-align:center">Un <b>chat nuevo</b> es cada cliente distinto con el que se abre conversación en el mes; da igual cuántos mensajes os enviéis.<br>Pago seguro con Stripe. Puedes cancelar cuando quieras desde “Gestionar suscripción”.</div>`;
+    <div class="wbp-sub" style="text-align:center">Un <b>chat nuevo</b> es cada cliente distinto con el que se abre conversación en el mes; da igual cuántos mensajes os enviéis.<br>Al contratar pagas la parte proporcional hasta fin de mes; cada día 1 se renueva con el precio completo.<br>Pago seguro con Stripe. Puedes cancelar cuando quieras desde “Gestionar suscripción”.</div>`;
     return h;
   }
 
@@ -2443,7 +2443,8 @@ window.wbIco = (function () {
     let estado = null;
 
     // Vuelta desde Stripe
-    if (vueltaPago === "ok") aviso("✅ Pago completado", "Tu plan de WhatBot se activará en unos segundos.");
+    const recienPagado = vueltaPago === "ok";
+    if (recienPagado) aviso("✅ Pago completado", "Tu plan de WhatBot se activará en unos segundos.");
     vueltaPago = null;
 
     box.innerHTML = `<div class="wbp">
@@ -2463,6 +2464,20 @@ window.wbIco = (function () {
       } catch (e) { cont.innerHTML = `<div class="wbp-caja wbp-vacio">No se pudo cargar: ${esc(e.message)}</div>`; }
     }
     pintar();
+
+    // Tras pagar: esperar el aviso de Stripe (unos segundos) y abrir WhatBot
+    if (recienPagado) (async () => {
+      for (let i = 0; i < 15; i++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        const e = await api("/estado").catch(() => null);
+        if (e?.suscripcion?.activa) {
+          window.wbAccesoRefrescar?.();
+          if (pestana === "planes" && box.isConnected) pintar();
+          aviso("✅ Plan activo", "Ya puedes usar WhatBot.");
+          return;
+        }
+      }
+    })();
 
     box.querySelector(".wbp").addEventListener("click", async (e) => {
       const tab = e.target.closest("[data-tab]");

@@ -138,11 +138,28 @@ async function sincronizar(userId, s) {
     return suscripcionDe(userId);
   } catch { return s; }
 }
-const vigente = (s) => !!(s && ACTIVOS.includes(s.estado) && s.periodo_fin && new Date(s.periodo_fin) > new Date());
+// Igual que ProfitCOD: acceso hasta el fin del mes pagado + 3 días de margen
+// (por si la renovación del día 1 tarda en confirmarse)
+const MARGEN = 3 * 24 * 3600e3;
+const vigente = (s) => !!(s && ACTIVOS.includes(s.estado) && s.periodo_fin && new Date(s.periodo_fin).getTime() + MARGEN > Date.now());
 
 // ¿Tiene el usuario WhatBot pagado? (para limitar el acceso cuando se abra a clientes)
 async function tienePlan(userId) {
   return vigente(await sincronizar(userId, await suscripcionDe(userId)));
+}
+
+// ¿Puede entrar en WhatBot? El admin y sus cuentas de apoyo siempre, sin pagar.
+// Clientes: solo con plan de WhatBot al día (no hay días gratis); sus cuentas de
+// apoyo usan el plan de la cuenta que las creó (req.user.id ya es el del creador)
+// y se bloquean si este deja de pagar.
+const ABIERTO_A_CLIENTES = false;
+async function acceso(user) {
+  if (user?.role === "admin" || user?.parent_role === "admin") return { ok: true, abierto: true };
+  if (!ABIERTO_A_CLIENTES) return { ok: false, abierto: false, motivo: "WhatBot aún no está disponible" };
+  if (await tienePlan(user.id).catch(() => false)) return { ok: true, abierto: true };
+  return { ok: false, abierto: true, sin_plan: true, motivo: user?.role === "apoyo"
+    ? "La cuenta principal no tiene un plan de WhatBot activo. Pídele que lo renueve."
+    : "Elige un plan de WhatBot para empezar a usarlo." };
 }
 
 // Chats nuevos del periodo: desde que empezó el mes pagado (o el día 1 si no paga)
@@ -179,6 +196,11 @@ const sinApoyo = (req, res, next) => (req.user?.role === "apoyo" ? res.status(40
 // Contratar: solo clientes (el administrador no paga WhatBot)
 const soloCliente = (req, res, next) => (req.user?.role === "cliente" ? next()
   : res.status(403).json({ error: req.user?.role === "admin" ? "Las cuentas de administrador no pagan WhatBot." : "Las cuentas de apoyo usan el plan de la cuenta principal." }));
+
+// Si puede entrar en WhatBot (lo mira la app al abrir WhatBot)
+router.get("/acceso", async (req, res) => {
+  try { res.json(await acceso(req.user)); } catch (e) { fallo(res, e); }
+});
 
 // Planes + plan del usuario + chats nuevos usados este mes
 router.get("/estado", sinApoyo, async (req, res) => {
@@ -280,7 +302,13 @@ router.post("/suscribir", soloCliente, async (req, res) => {
       success_url: `${URL_PUBLICA}/whatbot/plan?wbpago=ok`,
       cancel_url: `${URL_PUBLICA}/whatbot/plan?wbpago=cancelado`,
       metadata: meta,
-      subscription_data: { metadata: meta },
+      subscription_data: {
+        // Igual que ProfitCOD: ahora se cobra la parte proporcional hasta fin de
+        // mes y cada día 1 se renueva con el precio completo
+        billing_cycle_anchor: Math.floor(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1).getTime() / 1000),
+        proration_behavior: "create_prorations",
+        metadata: meta,
+      },
     });
     res.json({ url: sesion.url });
   } catch (e) { fallo(res, e); }
@@ -407,4 +435,4 @@ function esFacturaWhatbot(inv) {
   return (inv?.lines?.data || []).some((l) => l.metadata?.app === "whatbot");
 }
 
-module.exports = { router, webhook, tienePlan, usoChats, comprobarChatNuevo, esFacturaWhatbot, ensureTablas, PLANES };
+module.exports = { router, webhook, acceso, tienePlan, usoChats, comprobarChatNuevo, esFacturaWhatbot, ensureTablas, PLANES };
