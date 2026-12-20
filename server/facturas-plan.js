@@ -184,6 +184,8 @@ async function usuarioDeFactura(inv) {
 // Factura de ProfitCOD para una factura pagada de Stripe.
 async function facturaDesdeStripe(inv, precios) {
   if (!inv || inv.status !== "paid" || !(inv.amount_paid > 0)) return null;
+  // Los pagos de WhatBot van aparte (pueden usar la misma cuenta de Stripe)
+  if (require("./whatbot-planes").esFacturaWhatbot(inv)) return null;
   const userId = await usuarioDeFactura(inv);
   if (!userId) return null;
   if (!precios) precios = (await configStripe()).precios;

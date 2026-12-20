@@ -2836,10 +2836,10 @@ function cambiarApp(app) {
 }
 
 const WB_SECCIONES = {
-  chat:          { titulo: "Chat",                sub: "Conversaciones de WhatsApp con tus clientes", icono: "💬", texto: "Aquí verás y responderás los chats de WhatsApp." },
-  integraciones: { titulo: "Integraciones",       sub: "Conecta tu número de WhatsApp Business",       icono: "🔌", texto: "Aquí conectarás tu número de WhatsApp Business (Meta)." },
-  automatizaciones: { titulo: "Automatizaciones", sub: "Mensajes automáticos según el estado del pedido", icono: "⚡", texto: "Aquí crearás los mensajes automáticos: confirmación del pedido, aviso de envío, en reparto, incidencias…" },
-  plan:          { titulo: "Plan de facturación", sub: "Tu plan de WhatBot",                          icono: "💳", texto: "Aquí irán los planes y la facturación de WhatBot." },
+  chat:          { titulo: "Chat",                sub: "Conversaciones de WhatsApp con tus clientes" },
+  integraciones: { titulo: "Integraciones",       sub: "Conecta tu número de WhatsApp Business" },
+  automatizaciones: { titulo: "Automatizaciones", sub: "Mensajes automáticos según el estado del pedido" },
+  plan:          { titulo: "Plan de facturación", sub: "Tu plan de WhatBot" },
 };
 
 function abrirWhatbot(sec) {
@@ -2862,25 +2862,12 @@ function abrirWhatbot(sec) {
   if (s) s.textContent = info.sub;
   if (c) c.textContent = info.titulo;
   const box = document.getElementById("cardBox");
-  const RENDER_WB = { chat: window.wbRenderChat, integraciones: window.wbRenderIntegraciones, automatizaciones: window.wbRenderAutomatizaciones };
+  const RENDER_WB = { chat: window.wbRenderChat, integraciones: window.wbRenderIntegraciones, automatizaciones: window.wbRenderAutomatizaciones, plan: window.wbRenderPlan };
   if (box && typeof RENDER_WB[sec] === "function") {
     uiEntrada(box);
     limpiarCajaWhatbot(box);
     box.dataset.wb = "1";
     RENDER_WB[sec](box);
-  } else if (box) {
-    uiEntrada(box);
-    limpiarCajaWhatbot(box);
-    box.className = "card";
-    box.innerHTML = `
-      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:72px 24px;text-align:center;gap:14px;">
-        <div style="font-size:46px;line-height:1;">${info.icono}</div>
-        <div style="font-size:22px;font-weight:800;">${info.titulo}</div>
-        <div style="font-size:14px;color:var(--muted);max-width:440px;line-height:1.7;">
-          ${info.texto}<br>
-          <span style="color:#0ea5e9;font-weight:600;">En construcción · solo visible para el administrador</span>
-        </div>
-      </div>`;
   }
   closeAllDrops();
   closeSearchDrop();

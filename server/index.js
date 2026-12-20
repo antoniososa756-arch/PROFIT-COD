@@ -89,7 +89,7 @@ app.use(cors());
 // 12mb para admitir facturas/comprobantes subidos como base64 en Contabilidad
 // (un PDF de ~8MB en bruto pesa ~33% más ya codificado).
 // El webhook de WhatsApp necesita el cuerpo original para comprobar la firma de Meta
-app.use(express.json({ limit: "12mb", verify: (req, res, buf) => { if (req.originalUrl.startsWith("/api/whatsapp/webhook")) req.rawBody = buf; } }));
+app.use(express.json({ limit: "12mb", verify: (req, res, buf) => { if (req.originalUrl.startsWith("/api/whatsapp/webhook") || req.originalUrl.startsWith("/api/whatsapp/stripe")) req.rawBody = buf; } }));
 
 // Inyección global de DB
 app.use((req, res, next) => {
@@ -134,6 +134,9 @@ app.post("/api/whatsapp/webhook", (req, res) => require("./whatbot").webhookReci
 app.get("/api/whatsapp/media/:token", (req, res) => require("./whatbot").mediaPublica(req, res));
 // Webhook de Shopify de cada flujo de WhatBot (lo llama Shopify; el token del enlace identifica el flujo)
 app.post("/api/whatsapp/flujo/:token", (req, res) => require("./whatbot").flujoRecibir(req, res));
+// Pagos de WhatBot (aparte de los de ProfitCOD): aviso de Stripe y planes
+app.post("/api/whatsapp/stripe", (req, res) => require("./whatbot-planes").webhook(req, res));
+app.use("/api/whatbot-planes", auth, require("./whatbot-planes").router);
 app.use("/api/whatbot",      auth, require("./whatbot").router);
 app.use("/api/gastos-fijos", auth, planCheck, require("./routes/gastos-fijos.routes"));
 app.use("/api/impuestos",    auth, planCheck, require("./routes/impuestos.routes"));
