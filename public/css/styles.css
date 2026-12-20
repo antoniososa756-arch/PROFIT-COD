@@ -2440,6 +2440,8 @@ body.dark .rejilla tbody tr.ads-fila-hoy:hover td:not(.ads-sel) { background: rg
 .sb-app { display:contents; }
 body.app-whatbot .sb-pc { display:none; }
 body:not(.app-whatbot) .sb-wb { display:none; }
+/* Campana de notificaciones (entregados, pedidos...): solo de ProfitCOD */
+body.app-whatbot .topbar .notify { display:none; }
 body .sidebar .sb-wb .menu-item.active { background:rgba(56,189,248,.14) !important; color:#38bdf8 !important; border-left-color:#38bdf8 !important; }
 body .sidebar .sb-wb .menu-item.active svg { stroke:#38bdf8 !important; }
 
