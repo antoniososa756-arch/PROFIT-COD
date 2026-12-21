@@ -1058,6 +1058,9 @@ router.post("/chats/:id/template", async (req, res) => {
     if (!ct) return res.status(404).json({ error: "Chat no encontrado" });
     const con = await conexionDe(req.user.id, ct.conexion_id);
     const { nombre, idioma } = req.body || {};
+    // Desde el chat solo se mandan "Templates respuestas"; los automáticos usan datos del pedido de Shopify
+    const info = await db.get(`SELECT tipo FROM wa_plantillas_info WHERE conexion_id = ? AND nombre = ? AND idioma = ?`, [con.id, String(nombre || ""), String(idioma || "")]);
+    if (!info || info.tipo !== "respuesta") return res.status(400).json({ error: "Desde el chat solo se pueden enviar Templates respuestas" });
     await enviarTemplate(con, ct, String(nombre || ""), String(idioma || ""), (req.body && req.body.valores) || {}, { por: req.user.email || "Admin" });
     res.json({ ok: true });
   } catch (e) {

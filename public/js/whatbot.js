@@ -480,7 +480,6 @@ window.wbIco = (function () {
     const NOMBRES = { nombre: "Nombre del cliente", pedido: "Número de pedido", total: "Total del pedido", productos: "Productos", direccion: "Dirección", ciudad: "Ciudad", cp: "Código postal", telefono: "Teléfono", seguimiento: "Nº de seguimiento", tienda: "Nombre de la tienda" };
     const cuerpoDe = (t) => (((t.components || []).find((x) => x.type === "BODY") || {}).text || "");
     const pintarM = () => {
-      const resp = (lista || []).filter((t) => t.tipo === "respuesta"), otros = (lista || []).filter((t) => t.tipo !== "respuesta");
       const fila = (t) => `<button data-t="${esc(t.id)}" style="display:block;width:100%;text-align:left;padding:9px 12px;margin-bottom:6px;border:1.5px solid ${elegido === t ? "#0ea5e9" : "#e5e7eb"};background:${elegido === t ? "#f0f9ff" : "#fff"};border-radius:10px;font:inherit;cursor:pointer">
         <b style="font-size:13px">${esc(t.name)}</b> <small style="color:#6b7280">${esc(t.language)}</small>
         <span style="display:block;font-size:12px;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(cuerpoDe(t).slice(0, 110))}</span></button>`;
@@ -492,9 +491,8 @@ window.wbIco = (function () {
           <button data-cerrar style="border:none;background:none;font-size:22px;cursor:pointer;color:#6b7280;line-height:1">×</button></div>
         <div style="padding:16px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;font-size:13.5px">
           ${lista === null ? '<div style="padding:30px;text-align:center;color:#6b7280">Cargando templates aprobados…</div>' : error ? `<div style="color:#dc2626">${esc(error)}</div>` :
-          !lista.length ? '<div style="padding:20px;text-align:center;color:#6b7280">No tienes templates aprobados para este número. Créalos en <b>Automatizaciones → Templates respuestas</b>.</div>' : `
-          ${resp.length ? `<div><div style="font-weight:800;margin-bottom:6px">🗂️ Templates respuestas</div>${resp.map(fila).join("")}</div>` : ""}
-          ${otros.length ? `<details ${resp.length ? "" : "open"}><summary style="cursor:pointer;font-weight:800;margin-bottom:6px">Otros templates aprobados (${otros.length})</summary>${otros.map(fila).join("")}</details>` : ""}
+          !lista.length ? '<div style="padding:20px;text-align:center;color:#6b7280">No tienes ningún template respuesta aprobado para este número. Créalos en <b>Automatizaciones → Templates respuestas</b>.</div>' : `
+          <div><div style="font-weight:800;margin-bottom:6px">🗂️ Templates respuestas</div>${lista.map(fila).join("")}</div>
           ${elegido ? `<div style="border-top:1px solid #e5e7eb;padding-top:12px;display:flex;flex-direction:column;gap:10px">
             ${vars.length ? `<b>Rellena los datos</b>${vars.map((v) => `<label style="display:flex;flex-direction:column;gap:4px;font-weight:600">${esc(NOMBRES[v] || "Variable {{" + v + "}}")}
               <input data-v="${esc(v)}" value="${esc(valores[v] || "")}" style="height:38px;border:1px solid #d1d5db;border-radius:9px;padding:0 12px;font:inherit;font-weight:500"></label>`).join("")}` : ""}
@@ -509,7 +507,7 @@ window.wbIco = (function () {
     pintarM();
     try {
       const r = await api("/templates");
-      lista = (r.templates || []).filter((t) => t.status === "APPROVED" && (!c._con || t.conexion_id === c._con));
+      lista = (r.templates || []).filter((t) => t.status === "APPROVED" && t.tipo === "respuesta" && (!c._con || t.conexion_id === c._con));
     } catch (e) { error = e.message; lista = []; }
     pintarM();
     ov.addEventListener("input", (e) => {
