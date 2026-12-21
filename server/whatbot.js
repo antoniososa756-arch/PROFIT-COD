@@ -462,6 +462,8 @@ async function webhookRecibir(req, res) {
   if (!firmaValida(req)) return res.sendStatus(401);
   res.sendStatus(200); // responder rapido; Meta reintenta si tardamos
   try {
+    // Comentarios y mensajes de Facebook / Instagram (seccion Comentarios)
+    if (req.body?.object === "page" || req.body?.object === "instagram") return await require("./whatbot-social").procesarWebhook(req.body);
     await ensureTablas();
     for (const entry of req.body?.entry || []) {
       for (const ch of entry.changes || []) {
@@ -482,6 +484,9 @@ router.use(async (req, res, next) => {
   if (a.ok) return next();
   res.status(a.abierto ? 402 : 403).json({ code: a.sin_plan ? "PLAN_WHATBOT" : undefined, error: a.motivo });
 });
+
+// Comentarios de Facebook / Instagram y Messenger
+router.use("/social", require("./whatbot-social").router);
 
 router.get("/config", (req, res) => {
   res.json({ configurado: !!(process.env.META_APP_ID && process.env.META_APP_SECRET), app_id: process.env.META_APP_ID || "", config_id: CONFIG_ID, version: VERSION });

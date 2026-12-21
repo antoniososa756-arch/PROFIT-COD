@@ -917,8 +917,10 @@ window.wbIco = (function () {
       <div class="wbi-tabs">
         <button class="wbi-tab" data-wbitab="whatsapp">${WA} WhatsApp</button>
         <button class="wbi-tab" data-wbitab="shopify"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg> Tiendas Shopify</button>
+        <button class="wbi-tab" data-wbitab="meta"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M22 12a10 10 0 1 0-11.6 9.9v-7H7.9V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.5h-1.3c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.3v7A10 10 0 0 0 22 12z"/></svg> Facebook e Instagram</button>
       </div>
       <div id="wbi-shopify" hidden></div>
+      <div id="wbi-meta" hidden></div>
       <div class="wbi">
         <div class="wbi-hero">
           <div class="wbi-izq">
@@ -957,12 +959,15 @@ window.wbIco = (function () {
       const sh = box.querySelector("#wbi-shopify");
       sh.hidden = p !== "shopify";
       if (p === "shopify" && window.pintarTiendasShopify) window.pintarTiendasShopify(sh);
+      const me = box.querySelector("#wbi-meta");
+      me.hidden = p !== "meta";
+      if (p === "meta" && window.wbPintarMetaSocial) window.wbPintarMetaSocial(me);
     };
     box.querySelector(".wbi-tabs").addEventListener("click", (e) => {
       const t = e.target.closest("[data-wbitab]");
       if (t) pestana(t.dataset.wbitab);
     });
-    pestana(sub === "shopify" ? "shopify" : "whatsapp");
+    pestana(sub === "shopify" || sub === "meta" ? sub : "whatsapp");
 
     box.querySelector(".wbi").addEventListener("click", (e) => {
       if (e.target.closest("#wbi-conectar")) { conectarWhatsApp(box, false); return; }
@@ -2293,12 +2298,418 @@ window.wbIco = (function () {
 })();
 
 // =====================================================================
-// WHATBOT — Comentarios (pantalla vacía: se irá construyendo)
+// WHATBOT — Comentarios: comentarios de Facebook e Instagram y mensajes
+// de Messenger / Instagram Direct en una sola bandeja (abiertos/resueltos)
 // =====================================================================
-window.wbRenderComentarios = function (box) {
-  box.className = "card";
-  box.innerHTML = "";
-};
+(function () {
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const API = (typeof API_BASE !== "undefined" ? API_BASE : "") + "/api/whatbot/social";
+  const cab = () => ({ "Content-Type": "application/json", Authorization: "Bearer " + (typeof getActiveToken === "function" ? getActiveToken() : localStorage.getItem("token")) });
+  async function api(ruta, opts = {}) {
+    const r = await fetch(API + ruta, { ...opts, headers: cab() });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Error " + r.status);
+    return j;
+  }
+  const aviso = (t, m, error) => (typeof showToast === "function" ? showToast(t, m, error ? "#dc2626" : "#0ea5e9") : alert(m));
+  const FB = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M22 12a10 10 0 1 0-11.6 9.9v-7H7.9V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.5h-1.3c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.3v7A10 10 0 0 0 22 12z"/></svg>';
+  const IG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg>';
+  const MS = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.4 2 2 6.1 2 11.7c0 2.9 1.2 5.5 3.3 7.3v3.5l3.2-1.8c1.1.3 2.3.5 3.5.5 5.6 0 10-4.1 10-9.6S17.6 2 12 2zm1 12.9-2.6-2.7-5 2.7 5.5-5.8 2.6 2.7 4.9-2.7-5.4 5.8z"/></svg>';
+  const CANAL = {
+    facebook: { n: "Comentario de Facebook", c: "#1877f2", i: FB },
+    instagram: { n: "Comentario de Instagram", c: "#e1306c", i: IG },
+    messenger: { n: "Messenger", c: "#0084ff", i: MS },
+    instagram_dm: { n: "Instagram Direct", c: "#c13584", i: IG },
+  };
+  const esComentario = (c) => c === "facebook" || c === "instagram";
+  const hora = (d) => {
+    if (!d) return "";
+    const f = new Date(d), hoy = new Date();
+    if (f.toDateString() === hoy.toDateString()) return f.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+    return f.toLocaleDateString("es-ES", { day: "2-digit", month: "short" }) + (f.getFullYear() !== hoy.getFullYear() ? " " + f.getFullYear() : "");
+  };
+  const fechaHora = (d) => new Date(d).toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  const iniciales = (n) => String(n || "?").replace(/^@/, "").trim().split(/\s+/).slice(0, 2).map((p) => p[0] || "").join("").toUpperCase() || "?";
+
+  function estilos() {
+    if (document.getElementById("wb-com-css")) return;
+    const s = document.createElement("style");
+    s.id = "wb-com-css";
+    s.textContent = `
+      .wbc{display:grid;grid-template-columns:350px minmax(0,1fr);height:calc(100vh - 190px);min-height:520px;border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#fff}
+      body.dark .wbc{background:var(--card)}
+      .wbc-izq{border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+      .wbc-est{display:flex;gap:4px;padding:12px 12px 0}
+      .wbc-est button{flex:1;border:none;background:#f1f5f9;border-radius:9px;padding:8px 6px;font:inherit;font-size:12.5px;font-weight:700;color:#475569;cursor:pointer}
+      .wbc-est button.on{background:#0ea5e9;color:#fff}
+      .wbc-est button i{font-style:normal;opacity:.8;margin-left:4px}
+      .wbc-fil{display:flex;gap:6px;padding:10px 12px;flex-wrap:wrap}
+      .wbc-fil button{border:1px solid var(--border);background:#fff;border-radius:999px;padding:4px 10px;font:inherit;font-size:11.5px;font-weight:700;color:#475569;cursor:pointer;display:flex;align-items:center;gap:5px}
+      .wbc-fil button svg{width:13px;height:13px}
+      .wbc-fil button.on{border-color:#0ea5e9;background:#f0f9ff;color:#0369a1}
+      .wbc-bus{padding:0 12px 10px}
+      .wbc-bus input{width:100%;height:36px;border:1px solid var(--border);border-radius:9px;padding:0 12px;font:inherit;font-size:13px;box-sizing:border-box;background:transparent;color:inherit}
+      .wbc-lista{flex:1;overflow-y:auto;border-top:1px solid var(--border)}
+      .wbc-it{display:flex;gap:10px;padding:12px;border-bottom:1px solid var(--border);cursor:pointer;align-items:flex-start}
+      .wbc-it:hover{background:#f8fafc}
+      .wbc-it.on{background:#f0f9ff;box-shadow:inset 3px 0 0 #0ea5e9}
+      body.dark .wbc-it:hover,body.dark .wbc-it.on{background:rgba(14,165,233,.08)}
+      .wbc-av{width:38px;height:38px;border-radius:50%;background:#e0f2fe;color:#0369a1;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex-shrink:0;position:relative;background-size:cover;background-position:center}
+      .wbc-av .cn{position:absolute;right:-3px;bottom:-3px;width:18px;height:18px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;border:2px solid #fff}
+      .wbc-av .cn svg{width:10px;height:10px}
+      .wbc-tx{flex:1;min-width:0}
+      .wbc-tx .l1{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+      .wbc-tx .l1 b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .wbc-tx .l1 small{color:#94a3b8;font-size:11px;white-space:nowrap}
+      .wbc-tx .l2{font-size:12.5px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+      .wbc-tx .l3{display:flex;gap:6px;align-items:center;margin-top:4px;font-size:11px;color:#94a3b8}
+      .wbc-nl{background:#ef4444;color:#fff;border-radius:999px;font-size:10.5px;font-weight:800;padding:1px 7px}
+      .wbc-res{font-size:10px;font-weight:800;color:#15803d;background:#dcfce7;border-radius:5px;padding:1px 6px}
+      .wbc-der{display:flex;flex-direction:column;min-height:0;min-width:0}
+      .wbc-cab{padding:14px 20px;border-bottom:1px solid var(--border);display:flex;gap:14px;align-items:flex-start;justify-content:space-between}
+      .wbc-cab h3{margin:0 0 6px;font-size:15.5px;font-weight:800;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+      .wbc-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:#64748b}
+      .wbc-meta a{color:#0284c7;font-weight:700;text-decoration:none}
+      .wbc-badge{font-size:10.5px;font-weight:800;border-radius:6px;padding:3px 8px;text-transform:uppercase;letter-spacing:.3px}
+      .wbc-badge.abierto{background:#ffedd5;color:#c2410c}
+      .wbc-badge.resuelto{background:#dcfce7;color:#15803d}
+      .wbc-bt{height:36px;padding:0 14px;border-radius:9px;font:inherit;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap;border:1px solid #22c55e;background:#22c55e;color:#fff}
+      .wbc-bt.reabrir{background:#fff;color:#c2410c;border-color:#fed7aa}
+      .wbc-cuerpo{flex:1;overflow-y:auto;padding:18px 20px;display:flex;flex-direction:column;gap:14px;background:#f8fafc}
+      body.dark .wbc-cuerpo{background:transparent}
+      .wbc-post{align-self:center;width:100%;max-width:380px;border:1px solid var(--border);border-radius:12px;background:#fff;overflow:hidden;flex-shrink:0}
+      body.dark .wbc-post{background:var(--card)}
+      .wbc-post img{display:block;width:100%;max-height:300px;object-fit:cover;background:#0f172a}
+      .wbc-post div{padding:10px 12px;font-size:12.5px;white-space:pre-wrap;max-height:110px;overflow:hidden}
+      .wbc-post a{display:block;padding:8px 12px;border-top:1px solid var(--border);font-size:12px;font-weight:700;color:#0284c7;text-decoration:none}
+      .wbc-m{display:flex;gap:10px;align-items:flex-start;max-width:85%;flex-shrink:0}
+      .wbc-m.pag{align-self:flex-end;flex-direction:row-reverse}
+      .wbc-m.res{margin-left:46px}
+      .wbc-bur{background:#fff;border:1px solid var(--border);border-radius:12px;padding:9px 12px;font-size:13.5px;white-space:pre-wrap;word-break:break-word}
+      body.dark .wbc-bur{background:var(--card)}
+      .wbc-m.pag .wbc-bur{background:#e0f2fe;border-color:#bae6fd}
+      .wbc-m.oc .wbc-bur{opacity:.55;border-style:dashed}
+      .wbc-m.el .wbc-bur{opacity:.5;text-decoration:line-through}
+      .wbc-bur img{display:block;max-width:240px;max-height:240px;border-radius:8px;margin-top:6px}
+      .wbc-pie{font-size:11px;color:#94a3b8;margin-top:4px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+      .wbc-m.pag .wbc-pie{justify-content:flex-end}
+      .wbc-pie button{border:none;background:none;padding:0;font:inherit;font-size:11px;font-weight:700;color:#0284c7;cursor:pointer}
+      .wbc-pie button.rojo{color:#dc2626}
+      .wbc-tag{font-size:10px;font-weight:800;border-radius:5px;padding:1px 6px;background:#f1f5f9;color:#475569}
+      .wbc-resp{border-top:1px solid var(--border);padding:12px 16px;display:flex;flex-direction:column;gap:8px}
+      .wbc-resp textarea{width:100%;min-height:64px;max-height:180px;resize:vertical;border:1px solid var(--border);border-radius:10px;padding:10px 12px;font:inherit;font-size:13.5px;box-sizing:border-box;background:transparent;color:inherit}
+      .wbc-resp .fila{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+      .wbc-resp .fila small{font-size:11.5px;color:#64748b}
+      .wbc-resp .fila div{display:flex;gap:8px}
+      .wbc-env{height:38px;padding:0 16px;border:none;border-radius:10px;background:#0ea5e9;color:#fff;font:inherit;font-size:13px;font-weight:800;cursor:pointer}
+      .wbc-env.sec{background:#fff;color:#15803d;border:1px solid #bbf7d0}
+      .wbc-env:disabled{opacity:.5;cursor:default}
+      .wbc-vacio{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:40px 20px;text-align:center;color:#64748b;font-size:13.5px}
+      .wbc-vacio div{font-size:42px;line-height:1}
+      .wbc-vacio button{margin-top:6px}
+      @media (max-width:900px){.wbc{grid-template-columns:1fr;height:auto}.wbc-der{min-height:520px}}
+      .wbm-pag{display:flex;gap:12px;align-items:center;min-width:0}
+      .wbm-pag .ft{width:42px;height:42px;border-radius:50%;background:#1877f2 center/cover;color:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+      .wbm-pag .ft svg{width:22px;height:22px}
+      .wbm-pag b{display:block;font-size:14px}
+      .wbm-pag small{display:block;font-size:12px;color:#6b7280;line-height:1.4}
+      .wbi-fila.wbm-fila{grid-template-columns:minmax(220px,2fr) minmax(160px,1.2fr) minmax(140px,1fr) 160px}
+    `;
+    document.head.appendChild(s);
+  }
+
+  // ---------------- Integraciones > Facebook e Instagram ----------------
+  let alVolver = null;
+  window.addEventListener("message", (ev) => {
+    if (ev.origin !== location.origin || !ev.data || ev.data.tipo !== "wb-social") return;
+    aviso(ev.data.ok ? "✅ Conectado" : "No se pudo conectar", ev.data.texto || "", !ev.data.ok);
+    if (alVolver) alVolver();
+  });
+  async function abrirConexion() {
+    // La ventana se abre ya (si no, el navegador la bloquea) y luego se le pone la dirección
+    const w = window.open("about:blank", "wbsocial", "width=640,height=760");
+    try {
+      const { url } = await api("/conectar-url");
+      if (w) w.location.href = url; else location.href = url;
+    } catch (e) { if (w) w.close(); aviso("No se pudo abrir Facebook", e.message, true); }
+  }
+  window.wbPintarMetaSocial = function (el) {
+    estilos();
+    el.innerHTML = `
+      <div class="wbi">
+        <div class="wbi-hero">
+          <div class="wbi-izq" style="background:linear-gradient(135deg,#eff6ff 0%,#fdf2f8 100%)">
+            <div class="wbi-cab">
+              <div class="wbi-logo" style="background:#dbeafe;color:#1877f2">${FB}</div>
+              <div class="wbi-tit">Facebook e Instagram</div>
+            </div>
+            <div class="wbi-sub">Conecta tus páginas de Facebook y sus cuentas de Instagram para atender todos los comentarios y mensajes en <b>WhatBot → Comentarios</b>.</div>
+            <ul class="wbi-lista">
+              <li><i style="background:#1877f2">✓</i><span><b>Comentarios de Facebook e Instagram</b>, también los de tus anuncios.</span></li>
+              <li><i style="background:#1877f2">✓</i><span><b>Mensajes de Messenger e Instagram Direct</b> en la misma bandeja.</span></li>
+              <li><i style="background:#1877f2">✓</i><span><b>Responde, oculta o elimina</b> sin salir de WhatBot.</span></li>
+              <li><i style="background:#1877f2">✓</i><span><b>Abiertos y resueltos</b>: si el cliente vuelve a escribir, se reabre solo.</span></li>
+            </ul>
+          </div>
+          <div class="wbi-der">
+            <div class="wbi-ilus"><div class="aro" style="background:#dbeafe"><div class="bola" style="background:#1877f2;box-shadow:0 8px 20px rgba(24,119,242,.35)">${FB}</div></div></div>
+            <div class="wbi-seguro" style="color:#1877f2">🛡️ Conexión segura con Meta</div>
+            <button class="wbi-btn" id="wbm-conectar" style="background:#1877f2;box-shadow:0 6px 16px rgba(24,119,242,.3)">${FB}<span>Conectar Facebook e Instagram →</span></button>
+            <div class="wbi-nota">Se abrirá una ventana de Facebook: elige tus páginas y acepta todos los permisos. La cuenta de Instagram debe ser profesional y estar vinculada a la página.</div>
+          </div>
+        </div>
+        <div>
+          <div class="wbi-sec-tit" style="margin-bottom:10px">Páginas conectadas <span id="wbm-n">0</span></div>
+          <div class="wbi-tabla" id="wbm-tabla"><div class="wbi-vacio">Cargando…</div></div>
+        </div>
+      </div>`;
+    const pintar = async () => {
+      const t = el.querySelector("#wbm-tabla");
+      if (!t) return;
+      let pags = [];
+      try { pags = await api("/paginas"); } catch (e) { t.innerHTML = `<div class="wbi-vacio" style="color:#dc2626">${esc(e.message)}</div>`; return; }
+      el.querySelector("#wbm-n").textContent = pags.length;
+      t.innerHTML = !pags.length ? `<div class="wbi-vacio">Aún no has conectado ninguna página. Pulsa <b>Conectar Facebook e Instagram</b>.</div>` : `
+        <div class="wbi-fila cab wbm-fila"><div>Página de Facebook</div><div>Instagram</div><div>Conectada</div><div style="text-align:right">Acciones</div></div>
+        ${pags.map((p) => `<div class="wbi-fila wbm-fila">
+          <div class="wbm-pag"><div class="ft" ${p.foto ? `style="background-image:url('${esc(p.foto)}')"` : ""}>${p.foto ? "" : FB}</div><div style="min-width:0"><b>${esc(p.nombre)}</b><small>Comentarios y Messenger</small>${p.last_error ? `<small style="color:#dc2626">⚠️ ${esc(p.last_error)}</small>` : ""}</div></div>
+          <div class="wbi-num">${p.ig_usuario ? "@" + esc(p.ig_usuario) + "<small>Comentarios e Instagram Direct</small>" : '<span style="color:#94a3b8;font-weight:600">Sin Instagram vinculado</span>'}</div>
+          <div class="wbi-fecha">${new Date(p.created_at).toLocaleString("es-ES", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</div>
+          <div class="wbi-acc"><button class="wbi-a des" data-wbmdes="${p.id}">✕ Desconectar</button></div>
+        </div>`).join("")}`;
+    };
+    alVolver = () => { if (document.body.contains(el)) pintar(); };
+    pintar();
+    el.querySelector(".wbi").addEventListener("click", (e) => {
+      if (e.target.closest("#wbm-conectar")) return abrirConexion();
+      const d = e.target.closest("[data-wbmdes]");
+      if (d) {
+        if (!confirm("¿Desconectar esta página? Se borrarán sus comentarios y mensajes de WhatBot (en Facebook e Instagram no se borra nada).")) return;
+        api("/paginas/" + d.dataset.wbmdes, { method: "DELETE" })
+          .then(() => { aviso("Desconectada", "La página ya no está conectada a WhatBot."); pintar(); })
+          .catch((er) => aviso("No se pudo desconectar", er.message, true));
+      }
+    });
+  };
+
+  // ---------------- Bandeja de Comentarios ----------------
+  const st = { estado: "abierto", canal: "", q: "", hilos: [], abiertos: 0, resueltos: 0, paginas: null, activo: null, det: null, enviando: false, borrador: "" };
+  let raiz = null, sondeo = null, tBus = null;
+
+  function htmlAvatar(nombre, foto, canal) {
+    const c = CANAL[canal] || CANAL.facebook;
+    return `<div class="wbc-av" ${foto ? `style="background-image:url('${esc(foto)}')"` : ""}>${foto ? "" : esc(iniciales(nombre))}<span class="cn" style="background:${c.c}">${c.i}</span></div>`;
+  }
+  function htmlLista() {
+    if (st.paginas === 0) return "";
+    if (!st.hilos.length) return `<div class="wbc-vacio" style="padding:30px 16px"><div>${st.estado === "abierto" ? "🎉" : "📭"}</div>${st.q ? "Nada coincide con la búsqueda." : st.estado === "abierto" ? "No tienes nada pendiente." : "No hay conversaciones."}</div>`;
+    return st.hilos.map((h) => `
+      <div class="wbc-it ${st.activo === h.id ? "on" : ""}" data-hilo="${h.id}">
+        ${htmlAvatar(h.autor_nombre, h.autor_foto, h.canal)}
+        <div class="wbc-tx">
+          <div class="l1"><b>${esc(h.autor_nombre || "Cliente")}</b><small>${hora(h.ultimo_at)}</small></div>
+          <div class="l2">${esc(h.ultimo_texto || h.titulo || "")}</div>
+          <div class="l3">${esc((CANAL[h.canal] || {}).n || "")} · ${esc(h.canal.startsWith("instagram") && h.ig_usuario ? "@" + h.ig_usuario : h.pagina || "")}
+            ${h.estado === "resuelto" && st.estado !== "resuelto" ? '<span class="wbc-res">Resuelto</span>' : ""}
+            ${h.no_leidos ? `<span class="wbc-nl" style="margin-left:auto">${h.no_leidos}</span>` : ""}</div>
+        </div>
+      </div>`).join("");
+  }
+  function htmlDetalle() {
+    if (st.paginas === 0) return `<div class="wbc-vacio"><div>💬</div><b style="color:#111827;font-size:15px">Conecta tus páginas de Facebook e Instagram</b>
+      Aquí verás los comentarios de tus publicaciones y anuncios, y los mensajes de Messenger e Instagram Direct.
+      <button class="wbc-env" data-irconectar>Conectar Facebook e Instagram →</button></div>`;
+    if (!st.det) return `<div class="wbc-vacio"><div>💬</div>${st.activo ? "Cargando…" : "Elige una conversación de la lista."}</div>`;
+    const h = st.det.hilo, ms = st.det.mensajes, c = CANAL[h.canal] || CANAL.facebook;
+    const comentario = esComentario(h.canal);
+    const titulo = h.titulo || (ms.find((m) => m.de === "cliente") || {}).texto || h.autor_nombre || "Conversación";
+    const cuenta = h.canal.startsWith("instagram") && h.ig_usuario ? "@" + h.ig_usuario : h.pagina;
+    const vieja = !comentario && h.ultimo_cliente_at && Date.now() - new Date(h.ultimo_cliente_at).getTime() > 24 * 3600 * 1000;
+    const post = comentario && (h.post_imagen || h.post_texto) ? `<div class="wbc-post">
+        ${h.post_imagen ? `<img src="${esc(h.post_imagen)}" alt="" loading="lazy">` : ""}
+        ${h.post_texto ? `<div>${esc(h.post_texto)}</div>` : ""}
+        ${h.post_url ? `<a href="${esc(h.post_url)}" target="_blank" rel="noopener">Ver publicación ↗</a>` : ""}</div>` : "";
+    const primero = ms.length ? ms[0].id : null;
+    return `
+      <div class="wbc-cab">
+        <div style="min-width:0">
+          <h3>${esc(titulo)}</h3>
+          <div class="wbc-meta"><span class="wbc-badge ${h.estado}">${h.estado === "resuelto" ? "Resuelto" : "Abierto"}</span>
+            <span style="display:flex;align-items:center;gap:5px;color:${c.c};font-weight:700"><span style="width:14px;height:14px;display:inline-flex">${c.i}</span>${esc(c.n)}</span>
+            <span>· ${esc(cuenta || "")}</span>
+            ${h.post_url ? `<a href="${esc(h.post_url)}" target="_blank" rel="noopener">Ver en ${h.canal === "instagram" ? "Instagram" : "Facebook"} ↗</a>` : ""}</div>
+        </div>
+        ${h.estado === "resuelto" ? '<button class="wbc-bt reabrir" data-estado="abierto">↺ Reabrir</button>' : '<button class="wbc-bt" data-estado="resuelto">✓ Resuelto</button>'}
+      </div>
+      <div class="wbc-cuerpo" id="wbc-cuerpo">
+        ${post}
+        ${ms.map((m) => {
+          const pag = m.de === "pagina";
+          const acc = comentario && !m.eliminado ? `${!pag ? `<button data-ocultar="${m.id}" data-v="${m.oculto ? 0 : 1}">${m.oculto ? "Mostrar" : "Ocultar"}</button>` : ""}<button class="rojo" data-borrar="${m.id}">Eliminar</button>` : "";
+          const adj = m.adjunto ? (/\.(jpe?g|png|gif|webp)(\?|$)|scontent|fbcdn|cdninstagram/i.test(m.adjunto) ? `<img src="${esc(m.adjunto)}" alt="" loading="lazy">` : `<a href="${esc(m.adjunto)}" target="_blank" rel="noopener">📎 Ver adjunto</a>`) : "";
+          return `<div class="wbc-m ${pag ? "pag" : ""} ${comentario && m.id !== primero && !pag ? "res" : ""} ${m.oculto ? "oc" : ""} ${m.eliminado ? "el" : ""}">
+            ${pag ? `<div class="wbc-av" style="background-color:#0ea5e9;color:#fff;${h.pagina_foto ? `background-image:url('${esc(h.pagina_foto)}')` : ""}">${h.pagina_foto ? "" : esc(iniciales(m.autor_nombre))}</div>` : htmlAvatar(m.autor_nombre || h.autor_nombre, h.autor_foto, h.canal)}
+            <div style="min-width:0">
+              <div class="wbc-bur">${esc(m.texto || "")}${adj}</div>
+              <div class="wbc-pie"><span>${esc(m.autor_nombre || (pag ? "Tú" : "Cliente"))}${m.por ? " · " + esc(m.por) : ""} · ${fechaHora(m.at)}</span>
+                ${m.oculto ? '<span class="wbc-tag">Oculto</span>' : ""}${m.eliminado ? '<span class="wbc-tag" style="color:#dc2626">Eliminado</span>' : ""}${acc}</div>
+            </div></div>`;
+        }).join("")}
+      </div>
+      <div class="wbc-resp">
+        <textarea id="wbc-texto" placeholder="${comentario ? "Escribe tu respuesta pública al comentario…" : "Escribe tu mensaje…"}" ${vieja ? "disabled" : ""}>${esc(st.borrador || "")}</textarea>
+        <div class="fila">
+          <small>${vieja ? "⏰ Han pasado más de 24 h desde el último mensaje: Meta ya no deja contestar por aquí." : comentario ? "La respuesta se publica debajo del comentario, a la vista de todos." : "Meta deja contestar durante 24 h desde el último mensaje del cliente."}</small>
+          <div><button class="wbc-env sec" data-enviar="1" ${vieja ? "disabled" : ""}>Responder y resolver</button><button class="wbc-env" data-enviar="0" ${vieja ? "disabled" : ""}>Responder</button></div>
+        </div>
+      </div>`;
+  }
+  function pintarLista() {
+    if (!raiz) return;
+    const l = raiz.querySelector(".wbc-lista");
+    if (l) l.innerHTML = htmlLista();
+    const e = raiz.querySelector(".wbc-est");
+    if (e) e.innerHTML = `<button data-est="abierto" class="${st.estado === "abierto" ? "on" : ""}">Abiertos<i>${st.abiertos}</i></button><button data-est="resuelto" class="${st.estado === "resuelto" ? "on" : ""}">Resueltos<i>${st.resueltos}</i></button><button data-est="" class="${st.estado === "" ? "on" : ""}">Todos</button>`;
+  }
+  function pintarDetalle(abajo) {
+    if (!raiz) return;
+    const d = raiz.querySelector(".wbc-der");
+    const ta = d.querySelector("#wbc-texto");
+    if (ta) st.borrador = ta.value;
+    const foco = ta && document.activeElement === ta;
+    const c0 = d.querySelector("#wbc-cuerpo");
+    const alFinal = !c0 || c0.scrollHeight - c0.scrollTop - c0.clientHeight < 60;
+    const arriba = c0 ? c0.scrollTop : 0;
+    d.innerHTML = htmlDetalle();
+    const c = d.querySelector("#wbc-cuerpo");
+    if (c && (abajo || alFinal)) c.scrollTop = c.scrollHeight;
+    else if (c) c.scrollTop = arriba;
+    const ta2 = d.querySelector("#wbc-texto");
+    if (foco && ta2 && !ta2.disabled) { ta2.focus(); ta2.setSelectionRange(ta2.value.length, ta2.value.length); }
+  }
+  async function cargarLista() {
+    const p = new URLSearchParams({ estado: st.estado, canal: st.canal, q: st.q });
+    const r = await api("/hilos?" + p);
+    st.hilos = r.hilos; st.abiertos = r.abiertos; st.resueltos = r.resueltos; st.paginas = r.paginas;
+  }
+  async function cargarDetalle() {
+    if (!st.activo) { st.det = null; return; }
+    const id = st.activo;
+    const r = await api("/hilos/" + id);
+    if (id === st.activo) st.det = r;
+  }
+  const firma = (d) => (d ? JSON.stringify([d.hilo.estado, d.mensajes.map((m) => [m.id, m.oculto, m.eliminado, m.texto])]) : "");
+  function arrancarSondeo() {
+    clearInterval(sondeo);
+    sondeo = setInterval(async () => {
+      if (!raiz || !document.body.contains(raiz)) { clearInterval(sondeo); return; }
+      if (document.hidden || st.enviando) return;
+      try {
+        await cargarLista(); pintarLista();
+        if (st.activo) {
+          const antes = firma(st.det);
+          await cargarDetalle();
+          if (firma(st.det) !== antes) pintarDetalle(false);
+        }
+      } catch {}
+    }, 8000);
+  }
+  async function abrirHilo(id) {
+    st.activo = id; st.det = null; st.borrador = "";
+    pintarLista(); pintarDetalle(true);
+    try { await cargarDetalle(); } catch (e) { aviso("Error", e.message, true); }
+    const h = st.hilos.find((x) => x.id === id);
+    if (h) h.no_leidos = 0;
+    pintarLista(); pintarDetalle(true);
+  }
+  async function recargar() {
+    try { await cargarLista(); } catch (e) { aviso("Error", e.message, true); }
+    pintarLista(); pintarDetalle(false);
+  }
+
+  window.wbRenderComentarios = function (box) {
+    estilos();
+    box.className = "card";
+    box.style.padding = "0"; box.style.border = "none"; box.style.background = "transparent";
+    st.det = null; st.activo = null; st.paginas = null; st.borrador = "";
+    box.innerHTML = `<div class="wbc">
+      <div class="wbc-izq">
+        <div class="wbc-est"></div>
+        <div class="wbc-fil">${[["", "Todos", ""], ["facebook", "Facebook", FB], ["instagram", "Instagram", IG], ["messenger", "Messenger", MS], ["instagram_dm", "IG Direct", IG]]
+          .map(([k, n, i]) => `<button data-canal="${k}" class="${st.canal === k ? "on" : ""}">${i}${n}</button>`).join("")}</div>
+        <div class="wbc-bus"><input placeholder="Buscar por nombre o texto…" value="${esc(st.q)}"></div>
+        <div class="wbc-lista"><div class="wbc-vacio" style="padding:30px">Cargando…</div></div>
+      </div>
+      <div class="wbc-der"><div class="wbc-vacio">Cargando…</div></div>
+    </div>`;
+    raiz = box.querySelector(".wbc");
+    recargar().then(() => { if (st.hilos.length && window.innerWidth > 900) abrirHilo(st.hilos[0].id); });
+    arrancarSondeo();
+
+    raiz.querySelector(".wbc-bus input").addEventListener("input", (e) => {
+      clearTimeout(tBus);
+      tBus = setTimeout(() => { st.q = e.target.value.trim(); recargar(); }, 300);
+    });
+    raiz.addEventListener("input", (e) => { if (e.target.id === "wbc-texto") st.borrador = e.target.value; });
+    raiz.addEventListener("click", async (e) => {
+      const t = e.target;
+      const est = t.closest("[data-est]");
+      if (est) { st.estado = est.dataset.est; return recargar(); }
+      const can = t.closest("[data-canal]");
+      if (can) { st.canal = can.dataset.canal; raiz.querySelectorAll("[data-canal]").forEach((b) => b.classList.toggle("on", b === can)); return recargar(); }
+      const it = t.closest("[data-hilo]");
+      if (it) return abrirHilo(Number(it.dataset.hilo));
+      if (t.closest("[data-irconectar]")) return typeof abrirWhatbot === "function" && abrirWhatbot("integraciones", "meta");
+      const ce = t.closest("[data-estado]");
+      if (ce && st.det) {
+        try {
+          await api("/hilos/" + st.det.hilo.id + "/estado", { method: "POST", body: JSON.stringify({ estado: ce.dataset.estado }) });
+          st.det.hilo.estado = ce.dataset.estado;
+          pintarDetalle(false); await recargar();
+        } catch (er) { aviso("Error", er.message, true); }
+        return;
+      }
+      const oc = t.closest("[data-ocultar]");
+      if (oc) {
+        const ocultar = oc.dataset.v === "1";
+        try {
+          await api("/mensajes/" + oc.dataset.ocultar + "/ocultar", { method: "POST", body: JSON.stringify({ ocultar }) });
+          await cargarDetalle(); pintarDetalle(false);
+          aviso(ocultar ? "Comentario oculto" : "Comentario visible", ocultar ? "Ya solo lo ven su autor y sus amigos." : "Vuelve a verse para todos.");
+        } catch (er) { aviso("No se pudo", er.message, true); }
+        return;
+      }
+      const bo = t.closest("[data-borrar]");
+      if (bo) {
+        if (!confirm("¿Eliminar este comentario? Se borra también en Facebook/Instagram y no se puede deshacer.")) return;
+        try { await api("/mensajes/" + bo.dataset.borrar, { method: "DELETE" }); await cargarDetalle(); pintarDetalle(false); aviso("Eliminado", "El comentario se ha eliminado."); }
+        catch (er) { aviso("No se pudo eliminar", er.message, true); }
+        return;
+      }
+      const en = t.closest("[data-enviar]");
+      if (en && st.det && !st.enviando) {
+        const ta = raiz.querySelector("#wbc-texto");
+        const texto = (ta?.value || "").trim();
+        if (!texto) return ta?.focus();
+        st.enviando = true;
+        raiz.querySelectorAll("[data-enviar]").forEach((b) => (b.disabled = true));
+        try {
+          await api("/hilos/" + st.det.hilo.id + "/responder", { method: "POST", body: JSON.stringify({ texto, resolver: en.dataset.enviar === "1" }) });
+          st.borrador = "";
+          await cargarDetalle(); await cargarLista();
+          pintarLista(); pintarDetalle(true);
+        } catch (er) {
+          aviso("No se pudo enviar", er.message, true);
+          raiz.querySelectorAll("[data-enviar]").forEach((b) => (b.disabled = false));
+        }
+        st.enviando = false;
+      }
+    });
+    raiz.addEventListener("keydown", (e) => {
+      if (e.target.id === "wbc-texto" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) raiz.querySelector('[data-enviar="0"]')?.click();
+    });
+  };
+})();
 
 // =====================================================================
 // WHATBOT — Plan de facturación (planes y pagos aparte de ProfitCOD)

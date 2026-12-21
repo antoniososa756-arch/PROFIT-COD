@@ -125,7 +125,13 @@ app.use("/api/orders",       auth, planCheck, ordersRoutes);
 app.use("/api/tracking",     auth, planCheck, require("./routes/tracking.routes"));
 // Vuelta de "Conectar con Facebook" (Gastos Ads > Meta automático): la llama
 // Facebook sin cabecera Authorization; el usuario va firmado en state
-app.get("/api/meta-oauth/callback", (req, res) => require("./meta-ads").oauthCallback(req, res));
+// (la misma vuelta sirve a WhatBot > Comentarios: state con p = "wb-social")
+app.get("/api/meta-oauth/callback", (req, res) => {
+  let p = null;
+  try { p = (require("jsonwebtoken").decode(String(req.query.state || "")) || {}).p; } catch {}
+  if (p === "wb-social") return require("./whatbot-social").oauthCallback(req, res);
+  require("./meta-ads").oauthCallback(req, res);
+});
 app.get("/api/meta-oauth/start", (req, res) => require("./meta-ads").oauthStart(req, res));
 app.use("/api/ads",          auth, planCheck, require("./routes/ads.routes"));
 // WhatBot: webhook de WhatsApp (lo llama Meta, sin Authorization; va firmado) y API del panel
