@@ -547,6 +547,28 @@ router.get("/chats", async (req, res) => {
   } catch (e) { res.status(500).json({ error: "Error cargando los chats" }); }
 });
 
+// Buscador de la barra superior de WhatBot: chats por nombre o por parte del número
+// La búsqueda ignora tildes: "maria" encuentra "María".
+const CON_TILDE = "áéíóúàèìòùäëïöüâêîôûãõçÁÉÍÓÚÀÈÌÒÙÄËÏÖÜÂÊÎÔÛÃÕÇ";
+const SIN_TILDE = "aeiouaeiouaeiouaeiouaocAEIOUAEIOUAEIOUAEIOUAOC";
+const sinTildes = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC");
+router.get("/chats/buscar", async (req, res) => {
+  try {
+    await ensureTablas();
+    const q = String(req.query.q || "").trim().slice(0, 60);
+    const digitos = soloDigitos(q);
+    if (q.length < 2) return res.json([]);
+    const filas = await db.all(
+      `SELECT ct.id, ct.wa_id, ct.nombre, ct.ultimo_texto, ct.ultimo_at, ct.no_leidos
+       FROM wa_contactos ct
+       WHERE ct.user_id = ? AND (translate(ct.nombre, ?, ?) ILIKE ? OR (? <> '' AND ct.wa_id LIKE ?))
+       ORDER BY ct.ultimo_at DESC NULLS LAST LIMIT 15`,
+      [req.user.id, CON_TILDE, SIN_TILDE, "%" + sinTildes(q).replace(/[\\%_]/g, (c) => "\\" + c) + "%",
+       digitos.length >= 3 ? digitos : "", "%" + digitos + "%"]);
+    res.json(filas);
+  } catch (e) { res.status(500).json({ error: "Error buscando chats" }); }
+});
+
 router.get("/chats/:id/mensajes", async (req, res) => {
   try {
     await ensureTablas();

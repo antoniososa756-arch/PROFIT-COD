@@ -612,7 +612,8 @@ window.wbIco = (function () {
     try { return (typeof currentUser !== "undefined" && (currentUser?.name || currentUser?.email)) || "Admin"; } catch { return "Admin"; }
   }
 
-  window.wbRenderChat = function (box) {
+  // sub: id de un chat para abrirlo directamente (buscador de la barra superior)
+  window.wbRenderChat = function (box, sub) {
     estilos();
     box.className = "card";
     box.style.padding = "0";
@@ -701,7 +702,7 @@ window.wbIco = (function () {
       if (e.target.id === "wb-texto" && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); }
     });
 
-    st.cargando = true; st.sinNumero = false; chats = []; st.activo = null;
+    st.cargando = true; st.sinNumero = false; chats = []; st.activo = sub ? Number(sub) : null;
     pintar();
     api("/conexiones").then(async (cons) => {
       st.cargando = false;
@@ -2227,6 +2228,70 @@ window.wbIco = (function () {
       },
     };
   };
+})();
+
+// =====================================================================
+// WHATBOT — Buscador de chats de la barra superior (por nombre o parte del número)
+// =====================================================================
+(function () {
+  const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const COLORES = ["#0ea5e9", "#8b5cf6", "#f59e0b", "#10b981", "#ef4444", "#ec4899", "#14b8a6", "#6366f1"];
+  const colorDe = (t) => COLORES[[...String(t)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORES.length];
+  const iniciales = (n) => String(n).trim().split(/\s+/).slice(0, 2).map((p) => p[0] || "").join("").toUpperCase();
+  const numero = (wa) => "+" + String(wa || "");
+  let espera = null, ctrl = null, resultados = [], marcado = -1;
+  const drop = () => document.getElementById("wbSearchDrop");
+  function cerrar() { const d = drop(); if (d) { d.classList.remove("open"); d.innerHTML = ""; } resultados = []; marcado = -1; }
+  function pintar(cargando) {
+    const d = drop(); if (!d) return;
+    d.innerHTML = cargando && !resultados.length
+      ? `<div class="search-item" style="color:#6b7280">Buscando…</div>`
+      : resultados.length ? resultados.map((c, i) => {
+          const nombre = c.nombre || numero(c.wa_id);
+          return `<div class="search-item wb-search-item${i === marcado ? " activo" : ""}" data-wbchat="${c.id}" style="${i === marcado ? "background:rgba(14,165,233,.10)" : ""}">
+            <div class="wb-search-av" style="background:${colorDe(c.wa_id)}">${esc(iniciales(c.nombre || "#"))}</div>
+            <div class="wb-search-txt"><b>${esc(nombre)}</b><small>${c.nombre ? esc(numero(c.wa_id)) + " · " : ""}${esc(c.ultimo_texto || "")}</small></div>
+            ${c.no_leidos ? `<span class="wb-search-nl">${c.no_leidos}</span>` : ""}
+          </div>`; }).join("")
+      : `<div class="search-item" style="color:#6b7280">No hay chats con “${esc(document.getElementById("wbSearch")?.value || "")}”</div>`;
+    d.classList.add("open");
+  }
+  function abrir(id) {
+    cerrar();
+    const i = document.getElementById("wbSearch"); if (i) { i.value = ""; i.blur(); }
+    if (typeof abrirWhatbot === "function") abrirWhatbot("chat", id);
+  }
+  window.wbBuscarChats = function (texto) {
+    const q = String(texto || "").trim();
+    clearTimeout(espera);
+    if (q.length < 2) return cerrar();
+    pintar(true);
+    espera = setTimeout(async () => {
+      if (ctrl) ctrl.abort();
+      ctrl = new AbortController();
+      try {
+        const r = await fetch((typeof API_BASE !== "undefined" ? API_BASE : "") + "/api/whatbot/chats/buscar?q=" + encodeURIComponent(q),
+          { headers: { Authorization: "Bearer " + (typeof getActiveToken === "function" ? getActiveToken() : localStorage.getItem("token")) }, signal: ctrl.signal });
+        resultados = r.ok ? await r.json() : [];
+        marcado = resultados.length ? 0 : -1;
+        pintar(false);
+      } catch (e) { if (e.name !== "AbortError") { resultados = []; pintar(false); } }
+    }, 250);
+  };
+  window.wbBuscarTecla = function (e) {
+    if (e.key === "Escape") { cerrar(); e.target.blur(); return; }
+    if (!resultados.length) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      marcado = (marcado + (e.key === "ArrowDown" ? 1 : -1) + resultados.length) % resultados.length;
+      pintar(false);
+    } else if (e.key === "Enter" && marcado >= 0) { e.preventDefault(); abrir(resultados[marcado].id); }
+  };
+  document.addEventListener("click", (e) => {
+    const it = e.target.closest && e.target.closest("[data-wbchat]");
+    if (it) return abrir(Number(it.dataset.wbchat));
+    if (!e.target.closest || !e.target.closest(".wb-search")) cerrar();
+  });
 })();
 
 // =====================================================================
