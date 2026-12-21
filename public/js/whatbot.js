@@ -810,7 +810,7 @@ window.wbIco = (function () {
     try { numeros = (await api("/conexiones")).map(aFila); }
     catch (e) { numeros = []; }
     const t = box.querySelector("#wbi-tabla"); if (t) t.innerHTML = htmlNumeros();
-    const s = box.querySelector(".wbi-sec-tit span"); if (s) s.textContent = numeros.length;
+    const s = box.querySelector("#wbi-wa .wbi-sec-tit span"); if (s) s.textContent = numeros.length;
   }
 
   function estilos() {
@@ -921,7 +921,7 @@ window.wbIco = (function () {
       </div>
       <div id="wbi-shopify" hidden></div>
       <div id="wbi-meta" hidden></div>
-      <div class="wbi">
+      <div class="wbi" id="wbi-wa">
         <div class="wbi-hero">
           <div class="wbi-izq">
             <div class="wbi-cab">
@@ -955,7 +955,7 @@ window.wbIco = (function () {
     // Tiendas Shopify: las mismas de ProfitCOD (Integraciones > Tiendas); se conectan una sola vez para las dos apps
     const pestana = (p) => {
       box.querySelectorAll(".wbi-tab").forEach((t) => t.classList.toggle("on", t.dataset.wbitab === p));
-      box.querySelector(".wbi").hidden = p !== "whatsapp";
+      box.querySelector("#wbi-wa").hidden = p !== "whatsapp";
       const sh = box.querySelector("#wbi-shopify");
       sh.hidden = p !== "shopify";
       if (p === "shopify" && window.pintarTiendasShopify) window.pintarTiendasShopify(sh);
@@ -969,7 +969,7 @@ window.wbIco = (function () {
     });
     pestana(sub === "shopify" || sub === "meta" ? sub : "whatsapp");
 
-    box.querySelector(".wbi").addEventListener("click", (e) => {
+    box.querySelector("#wbi-wa").addEventListener("click", (e) => {
       if (e.target.closest("#wbi-conectar")) { conectarWhatsApp(box, false); return; }
       if (e.target.closest("#wbi-coex")) { conectarWhatsApp(box, true); return; }
       const des = e.target.closest("[data-desconectar]");
