@@ -352,6 +352,8 @@ async function guardarLote(pag, canal, items, nuevos) {
     if (!h) continue;
     if (creado) nuevos.add(h.id);
     await guardarMensaje(h, { externo_id: it.id, de: it.dePagina ? "pagina" : "cliente", autor_nombre: it.autor, texto: it.texto, adjunto: it.adjunto, at: it.at });
+    // Oculto o mostrado desde Facebook / Instagram (o por su filtro automático)
+    if (typeof it.oculto === "boolean") await db.run(`UPDATE wa_social_mensajes SET oculto = ? WHERE hilo_id = ? AND externo_id = ?`, [it.oculto, h.id, String(it.id)]);
   }
 }
 
@@ -381,7 +383,7 @@ async function anunciosActivos(userId) {
 }
 
 async function comentariosFacebook(pag, token, desde, nuevos) {
-  const campos = `id,message,full_picture,permalink_url,comments.filter(stream).order(reverse_chronological).limit(100){id,message,from,created_time,parent{id},attachment{media}}`;
+  const campos = `id,message,full_picture,permalink_url,comments.filter(stream).order(reverse_chronological).limit(100){id,message,from,created_time,parent{id},attachment{media},is_hidden}`;
   const posts = [], info = { publicaciones: 0, anuncios: 0, error_anuncios: null, comentarios: 0 };
   const pub = await graph("GET", `${pag.page_id}/published_posts`, token, { fields: campos, limit: "25" });
   posts.push(...(pub.data || []));
@@ -407,7 +409,7 @@ async function comentariosFacebook(pag, token, desde, nuevos) {
       .map((c) => {
         const raiz = c.parent?.id || c.id;
         info.comentarios++;
-        return { id: c.id, clave: raiz, dePagina: String(c.from?.id) === String(pag.page_id), autor: c.from?.name, texto: c.message,
+        return { id: c.id, clave: raiz, dePagina: String(c.from?.id) === String(pag.page_id), autor: c.from?.name, texto: c.message, oculto: c.is_hidden,
           adjunto: c.attachment?.media?.image?.src || null, at: fechaMeta(c.created_time),
           hilo: { autor_id: c.from?.id, autor_nombre: c.from?.name, titulo: raiz === c.id ? c.message : null,
             post_id: p.id, post_texto: p.message, post_imagen: p.full_picture, post_url: p.permalink_url } };
@@ -419,7 +421,7 @@ async function comentariosFacebook(pag, token, desde, nuevos) {
 
 async function comentariosInstagram(pag, token, desde, nuevos) {
   const r = await graph("GET", `${pag.ig_id}/media`, token, { limit: "25",
-    fields: "id,caption,media_url,thumbnail_url,permalink,media_type,comments.limit(50){id,text,timestamp,from,username,replies.limit(50){id,text,timestamp,from,username}}" });
+    fields: "id,caption,media_url,thumbnail_url,permalink,media_type,comments.limit(50){id,text,timestamp,from,username,hidden,replies.limit(50){id,text,timestamp,from,username,hidden}}" });
   let n = 0;
   for (const m of r.data || []) {
     const post = { post_id: m.id, post_texto: m.caption, post_imagen: m.media_type === "VIDEO" ? m.thumbnail_url : m.media_url, post_url: m.permalink };
@@ -434,7 +436,7 @@ async function comentariosInstagram(pag, token, desde, nuevos) {
       .map(({ c, raiz }) => {
         const usuario = c.from?.username || c.username;
         const dePagina = String(c.from?.id) === String(pag.ig_id) || (pag.ig_usuario && usuario === pag.ig_usuario);
-        return { id: c.id, clave: raiz, dePagina, autor: usuario, texto: c.text, at: fechaMeta(c.timestamp),
+        return { id: c.id, clave: raiz, dePagina, autor: usuario, texto: c.text, oculto: c.hidden, at: fechaMeta(c.timestamp),
           hilo: { autor_id: c.from?.id, autor_nombre: usuario, titulo: raiz === c.id ? c.text : null, ...post } };
       });
     await guardarLote(pag, "instagram", items, nuevos);
@@ -486,8 +488,9 @@ async function sincronizarPagina(pag) {
     }
     // Lo que ya contestó la página antes de conectar no queda pendiente
     for (const id of nuevos) {
-      const ult = await db.get(`SELECT de FROM wa_social_mensajes WHERE hilo_id = ? ORDER BY at DESC, id DESC LIMIT 1`, [id]);
-      if (ult && ult.de === "pagina") await db.run(`UPDATE wa_social_hilos SET estado = 'resuelto', no_leidos = 0 WHERE id = ?`, [id]);
+      // (también si lo que escribió el cliente ya estaba oculto)
+      const ult = await db.get(`SELECT de, oculto FROM wa_social_mensajes WHERE hilo_id = ? ORDER BY at DESC, id DESC LIMIT 1`, [id]);
+      if (ult && (ult.de === "pagina" || ult.oculto)) await db.run(`UPDATE wa_social_hilos SET estado = 'resuelto', no_leidos = 0 WHERE id = ?`, [id]);
     }
     await db.run(`UPDATE wa_social_paginas SET sincronizado_at = ? WHERE id = ?`, [ahora(), pag.id]);
     if (errores.length) console.error(`[whatbot-social] traer recientes de ${pag.nombre}:`, errores.join(" | "));
