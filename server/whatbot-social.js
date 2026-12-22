@@ -344,7 +344,6 @@ const fechaMeta = (s) => (s ? new Date(String(s).replace(/([+-]\d\d)(\d\d)$/, "$
 const sincronizando = new Map();
 
 // Guarda una lista de mensajes de un mismo canal, ya ordenados del más antiguo al más nuevo.
-// Los hilos que se crean aquí y cuyo último mensaje es de la página quedan resueltos.
 async function guardarLote(pag, canal, items, nuevos) {
   for (const it of items) {
     let creado = false;
@@ -485,12 +484,6 @@ async function sincronizarPagina(pag) {
       ["Instagram Direct", () => conversaciones(pag, token, desde, nuevos, true)]);
     for (const [nombre, fn] of partes) {
       try { resumen[nombre] = await fn(); } catch (e) { errores.push(`${nombre}: ${e.message}`); resumen[nombre] = { error: e.message }; }
-    }
-    // Lo que ya contestó la página antes de conectar no queda pendiente
-    for (const id of nuevos) {
-      // (también si lo que escribió el cliente ya estaba oculto)
-      const ult = await db.get(`SELECT de, oculto FROM wa_social_mensajes WHERE hilo_id = ? ORDER BY at DESC, id DESC LIMIT 1`, [id]);
-      if (ult && (ult.de === "pagina" || ult.oculto)) await db.run(`UPDATE wa_social_hilos SET estado = 'resuelto', no_leidos = 0 WHERE id = ?`, [id]);
     }
     await db.run(`UPDATE wa_social_paginas SET sincronizado_at = ? WHERE id = ?`, [ahora(), pag.id]);
     if (errores.length) console.error(`[whatbot-social] traer recientes de ${pag.nombre}:`, errores.join(" | "));
