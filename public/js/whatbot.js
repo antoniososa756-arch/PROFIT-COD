@@ -2529,6 +2529,8 @@ window.wbIco = (function () {
     const titulo = h.titulo || (ms.find((m) => m.de === "cliente") || {}).texto || h.autor_nombre || "Conversación";
     const cuenta = h.canal.startsWith("instagram") && h.ig_usuario ? "@" + h.ig_usuario : h.pagina;
     const vieja = !comentario && h.ultimo_cliente_at && Date.now() - new Date(h.ultimo_cliente_at).getTime() > 24 * 3600 * 1000;
+    const borrado = comentario && h.raiz_eliminada;
+    const cerrado = vieja || borrado;
     const post = comentario && (h.post_imagen || h.post_texto) ? `<div class="wbc-post">
         ${h.post_imagen ? `<img src="${esc(h.post_imagen)}" alt="" loading="lazy">` : ""}
         ${h.post_texto ? `<div>${esc(h.post_texto)}</div>` : ""}
@@ -2561,10 +2563,10 @@ window.wbIco = (function () {
         }).join("")}
       </div>
       <div class="wbc-resp">
-        <textarea id="wbc-texto" placeholder="${comentario ? "Escribe tu respuesta pública al comentario…" : "Escribe tu mensaje…"}" ${vieja ? "disabled" : ""}>${esc(st.borrador || "")}</textarea>
+        <textarea id="wbc-texto" placeholder="${comentario ? "Escribe tu respuesta pública al comentario…" : "Escribe tu mensaje…"}" ${cerrado ? "disabled" : ""}>${esc(st.borrador || "")}</textarea>
         <div class="fila">
-          <small>${vieja ? "⏰ Han pasado más de 24 h desde el último mensaje: Meta ya no deja contestar por aquí." : comentario ? "La respuesta se publica debajo del comentario, a la vista de todos." : "Meta deja contestar durante 24 h desde el último mensaje del cliente."}</small>
-          <div><button class="wbc-env sec" data-enviar="1" ${vieja ? "disabled" : ""}>Responder y resolver</button><button class="wbc-env" data-enviar="0" ${vieja ? "disabled" : ""}>Responder</button></div>
+          <small>${borrado ? "🗑️ Este comentario se ha borrado en " + (h.canal === "instagram" ? "Instagram" : "Facebook") + ": ya no se puede responder." : vieja ? "⏰ Han pasado más de 24 h desde el último mensaje: Meta ya no deja contestar por aquí." : comentario ? "La respuesta se publica debajo del comentario, a la vista de todos." : "Meta deja contestar durante 24 h desde el último mensaje del cliente."}</small>
+          <div><button class="wbc-env sec" data-enviar="1" ${cerrado ? "disabled" : ""}>Responder y resolver</button><button class="wbc-env" data-enviar="0" ${cerrado ? "disabled" : ""}>Responder</button></div>
         </div>
       </div>`;
   }
@@ -2721,7 +2723,7 @@ window.wbIco = (function () {
           await api("/mensajes/" + oc.dataset.ocultar + "/ocultar", { method: "POST", body: JSON.stringify({ ocultar }) });
           await cargarDetalle(); pintarDetalle(false);
           aviso(ocultar ? "Comentario oculto" : "Comentario visible", ocultar ? "Ya solo lo ven su autor y sus amigos." : "Vuelve a verse para todos.");
-        } catch (er) { aviso("No se pudo", er.message, true); }
+        } catch (er) { aviso("No se pudo", er.message, true); try { await cargarDetalle(); pintarDetalle(false); } catch {} }
         return;
       }
       const bo = t.closest("[data-borrar]");
@@ -2746,6 +2748,7 @@ window.wbIco = (function () {
         } catch (er) {
           aviso("No se pudo enviar", er.message, true);
           raiz.querySelectorAll("[data-enviar]").forEach((b) => (b.disabled = false));
+          try { await cargarDetalle(); pintarDetalle(false); } catch {}
         }
         st.enviando = false;
       }

@@ -576,7 +576,8 @@ router.get("/hilos/:id", async (req, res) => {
     const p = await db.get(`SELECT nombre, foto, ig_usuario, ig_foto FROM wa_social_paginas WHERE id = ?`, [h.pagina_id]);
     const mensajes = await db.all(`SELECT id, de, autor_nombre, texto, adjunto, oculto, eliminado, por, at FROM wa_social_mensajes WHERE hilo_id = ? ORDER BY at, id`, [h.id]);
     if (h.no_leidos) await db.run(`UPDATE wa_social_hilos SET no_leidos = 0 WHERE id = ?`, [h.id]);
-    res.json({ hilo: { ...h, no_leidos: 0, pagina: p?.nombre, pagina_foto: p?.foto, ig_usuario: p?.ig_usuario, ig_foto: p?.ig_foto }, mensajes });
+    const raiz = ["facebook", "instagram"].includes(h.canal) ? await db.get(`SELECT eliminado FROM wa_social_mensajes WHERE hilo_id = ? AND externo_id = ?`, [h.id, h.clave]) : null;
+    res.json({ hilo: { ...h, no_leidos: 0, pagina: p?.nombre, pagina_foto: p?.foto, ig_usuario: p?.ig_usuario, ig_foto: p?.ig_foto, raiz_eliminada: !!raiz?.eliminado }, mensajes });
   } catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : "Error cargando la conversación" }); }
 });
 
@@ -589,9 +590,13 @@ router.post("/hilos/:id/estado", async (req, res) => {
   } catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : "Error cambiando el estado" }); }
 });
 
+// Meta responde así cuando el comentario ya no existe (lo borró el cliente o alguien en Facebook / Instagram)
+const noExiste = (e) => !!e.meta && e.meta.code === 100 && (e.meta.error_subcode === 33 || /does not exist|no existe/i.test(e.meta.message || ""));
+const marcarEliminado = (hiloId, externoId) => db.run(`UPDATE wa_social_mensajes SET eliminado = true WHERE hilo_id = ? AND externo_id = ?`, [hiloId, String(externoId)]);
+
 router.post("/hilos/:id/responder", async (req, res) => {
   try {
-    const h = await hiloPropio(req);
+    const h = req.hilo = await hiloPropio(req);
     const texto = String(req.body?.texto || "").trim().slice(0, 2000);
     if (!texto) return res.status(400).json({ error: "Escribe la respuesta" });
     const pag = await db.get(`SELECT * FROM wa_social_paginas WHERE id = ?`, [h.pagina_id]);
@@ -610,6 +615,10 @@ router.post("/hilos/:id/responder", async (req, res) => {
   } catch (e) {
     console.error("[whatbot-social] responder:", e.message);
     let msg = e.message;
+    if (noExiste(e) && req.hilo && (req.hilo.canal === "facebook" || req.hilo.canal === "instagram")) {
+      await marcarEliminado(req.hilo.id, req.hilo.clave).catch(() => {});
+      return res.status(410).json({ error: "Este comentario ya no existe en " + (req.hilo.canal === "instagram" ? "Instagram" : "Facebook") + " (lo ha borrado el cliente): no se puede responder.", eliminado: true });
+    }
     if (e.meta && (e.meta.code === 10 || e.meta.error_subcode === 2018278)) msg = "Han pasado más de 24 h desde el último mensaje del cliente: Meta ya no deja contestarle por aquí.";
     res.status(e.status || 400).json({ error: msg });
   }
@@ -630,7 +639,12 @@ router.post("/mensajes/:id/ocultar", async (req, res) => {
   try {
     const { m, token } = await mensajePropio(req);
     const ocultar = req.body?.ocultar !== false;
-    await graph("POST", m.externo_id, token, m.canal === "facebook" ? { is_hidden: ocultar } : { hide: ocultar });
+    try { await graph("POST", m.externo_id, token, m.canal === "facebook" ? { is_hidden: ocultar } : { hide: ocultar }); }
+    catch (e) {
+      if (!noExiste(e)) throw e;
+      await db.run(`UPDATE wa_social_mensajes SET eliminado = true WHERE id = ?`, [m.id]);
+      return res.status(410).json({ error: "Este comentario ya no existe (lo han borrado): no se puede ocultar.", eliminado: true });
+    }
     await db.run(`UPDATE wa_social_mensajes SET oculto = ? WHERE id = ?`, [ocultar, m.id]);
     res.json({ ok: true });
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
@@ -639,7 +653,8 @@ router.post("/mensajes/:id/ocultar", async (req, res) => {
 router.delete("/mensajes/:id", async (req, res) => {
   try {
     const { m, token } = await mensajePropio(req);
-    await graph("DELETE", m.externo_id, token);
+    // Si ya no existía (lo borró el cliente), el resultado es el mismo: queda eliminado
+    try { await graph("DELETE", m.externo_id, token); } catch (e) { if (!noExiste(e)) throw e; }
     await db.run(`UPDATE wa_social_mensajes SET eliminado = true WHERE id = ?`, [m.id]);
     res.json({ ok: true });
   } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
