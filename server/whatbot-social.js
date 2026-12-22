@@ -22,7 +22,7 @@ const API = `https://graph.facebook.com/${VERSION}`;
 const REDIRECT = process.env.META_REDIRECT_URI || "https://profitcod.com/api/meta-oauth/callback";
 const PERMISOS = [
   "pages_show_list", "pages_read_engagement", "pages_read_user_content", "pages_manage_engagement",
-  "pages_manage_metadata", "pages_messaging", "business_management",
+  "pages_manage_metadata", "pages_messaging", "pages_manage_ads", "business_management",
   "instagram_basic", "instagram_manage_comments", "instagram_manage_messages",
 ];
 const CANALES = ["facebook", "instagram", "messenger", "instagram_dm"];
@@ -133,7 +133,7 @@ function paginaCierre(ok, texto) {
 // Permisos que el cliente desmarcó en la ventana de Facebook (sin ellos algo no funcionará)
 const NOMBRE_PERMISO = {
   pages_read_engagement: "leer comentarios", pages_read_user_content: "leer comentarios", pages_manage_engagement: "responder, ocultar y eliminar comentarios",
-  pages_manage_metadata: "recibir avisos de la página", pages_messaging: "Messenger", pages_show_list: "ver tus páginas",
+  pages_manage_metadata: "recibir avisos de la página", pages_messaging: "Messenger", pages_manage_ads: "comentarios de anuncios", pages_show_list: "ver tus páginas",
   instagram_basic: "Instagram", instagram_manage_comments: "comentarios de Instagram", instagram_manage_messages: "Instagram Direct",
 };
 async function permisosQueFaltan(tokenUsuario) {
