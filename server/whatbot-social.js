@@ -44,6 +44,7 @@ async function ensureTablas() {
     last_error TEXT,
     created_at TEXT
   )`);
+  await db.run(`ALTER TABLE wa_social_paginas ADD COLUMN IF NOT EXISTS sincronizado_at TEXT`);
   await db.run(`CREATE TABLE IF NOT EXISTS wa_social_hilos (
     id SERIAL PRIMARY KEY,
     user_id INTEGER NOT NULL,
@@ -191,6 +192,7 @@ async function oauthCallback(req, res) {
       token = largo.access_token || token;
     } catch {}
     const { hechas, ajenas, avisoPermisos } = await guardarPaginas(st.uid, token);
+    sincronizarSiToca(st.uid, 0).catch(() => {});
     let texto = hechas.length ? `Conectado: ${hechas.join(", ")}.` : "";
     if (avisoPermisos) texto += " ⚠️ " + avisoPermisos;
     if (ajenas.length) texto += ` Ya están conectadas en otra cuenta de ProfitCOD: ${ajenas.join(", ")}.`;
@@ -224,11 +226,15 @@ async function guardarMensaje(h, { externo_id, de, autor_nombre, texto, adjunto,
     [h.id, String(externo_id), de, autor_nombre || null, texto || "", adjunto || null, por || null, at || ahora()]);
   if (!nuevo || !nuevo.insertado) return false;
   const resumen = String(texto || (adjunto ? "📎 Adjunto" : "")).slice(0, 200);
+  // Un mensaje más antiguo que el último (p. ej. traído después) no cambia el resumen ni reabre
+  const cuando = at || ahora();
+  const hilo = await db.get(`SELECT ultimo_at FROM wa_social_hilos WHERE id = ?`, [h.id]);
+  if (hilo && hilo.ultimo_at && cuando < hilo.ultimo_at) return true;
   if (de === "cliente") {
     await db.run(`UPDATE wa_social_hilos SET ultimo_texto = ?, ultimo_at = ?, ultimo_cliente_at = ?, estado = 'abierto', no_leidos = no_leidos + 1 WHERE id = ?`,
-      [resumen, at || ahora(), at || ahora(), h.id]);
+      [resumen, cuando, cuando, h.id]);
   } else {
-    await db.run(`UPDATE wa_social_hilos SET ultimo_texto = ?, ultimo_at = ? WHERE id = ?`, [resumen, at || ahora(), h.id]);
+    await db.run(`UPDATE wa_social_hilos SET ultimo_texto = ?, ultimo_at = ? WHERE id = ?`, [resumen, cuando, h.id]);
   }
   return true;
 }
@@ -316,6 +322,132 @@ async function procesarWebhook(body) {
   }
 }
 
+// ---------------- Traer lo reciente (sin esperar al webhook) ----------------
+// Busca en Meta los comentarios y mensajes de los últimos días. Sirve al conectar
+// una página, como respaldo si se pierde algún aviso y mientras la app de Meta no
+// esté publicada (entonces Meta no manda webhooks reales).
+const DIAS_SYNC = 7;
+const fechaMeta = (s) => (s ? new Date(String(s).replace(/([+-]\d\d)(\d\d)$/, "$1:$2")).toISOString() : ahora());
+const sincronizando = new Map();
+
+// Guarda una lista de mensajes de un mismo canal, ya ordenados del más antiguo al más nuevo.
+// Los hilos que se crean aquí y cuyo último mensaje es de la página quedan resueltos.
+async function guardarLote(pag, canal, items, nuevos) {
+  for (const it of items) {
+    let creado = false;
+    const h = await hiloDe(pag, canal, it.clave, it.dePagina ? null : async () => { creado = true; return it.hilo; });
+    if (!h) continue;
+    if (creado) nuevos.add(h.id);
+    await guardarMensaje(h, { externo_id: it.id, de: it.dePagina ? "pagina" : "cliente", autor_nombre: it.autor, texto: it.texto, adjunto: it.adjunto, at: it.at });
+  }
+}
+
+async function comentariosFacebook(pag, token, desde, nuevos) {
+  const campos = `id,message,full_picture,permalink_url,comments.filter(stream).order(reverse_chronological).limit(100){id,message,from,created_time,parent{id},attachment{media}}`;
+  const posts = [];
+  for (const ruta of ["published_posts", "ads_posts"]) {
+    const r = await graph("GET", `${pag.page_id}/${ruta}`, token, { fields: campos, limit: "25" }).catch((e) => (ruta === "published_posts" ? Promise.reject(e) : { data: [] }));
+    posts.push(...(r.data || []));
+  }
+  const vistos = new Set();
+  for (const p of posts) {
+    if (vistos.has(p.id)) continue;
+    vistos.add(p.id);
+    const items = (p.comments?.data || [])
+      .filter((c) => fechaMeta(c.created_time) >= desde)
+      .sort((a, b) => fechaMeta(a.created_time).localeCompare(fechaMeta(b.created_time)))
+      .map((c) => {
+        const raiz = c.parent?.id || c.id;
+        return { id: c.id, clave: raiz, dePagina: String(c.from?.id) === String(pag.page_id), autor: c.from?.name, texto: c.message,
+          adjunto: c.attachment?.media?.image?.src || null, at: fechaMeta(c.created_time),
+          hilo: { autor_id: c.from?.id, autor_nombre: c.from?.name, titulo: raiz === c.id ? c.message : null,
+            post_id: p.id, post_texto: p.message, post_imagen: p.full_picture, post_url: p.permalink_url } };
+      });
+    await guardarLote(pag, "facebook", items, nuevos);
+  }
+}
+
+async function comentariosInstagram(pag, token, desde, nuevos) {
+  const r = await graph("GET", `${pag.ig_id}/media`, token, { limit: "25",
+    fields: "id,caption,media_url,thumbnail_url,permalink,media_type,comments.limit(50){id,text,timestamp,from,username,replies.limit(50){id,text,timestamp,from,username}}" });
+  for (const m of r.data || []) {
+    const post = { post_id: m.id, post_texto: m.caption, post_imagen: m.media_type === "VIDEO" ? m.thumbnail_url : m.media_url, post_url: m.permalink };
+    const todos = [];
+    for (const c of m.comments?.data || []) {
+      todos.push({ c, raiz: c.id });
+      for (const rp of c.replies?.data || []) todos.push({ c: rp, raiz: c.id, titulo: c.text });
+    }
+    const items = todos
+      .filter(({ c }) => fechaMeta(c.timestamp) >= desde)
+      .sort((a, b) => fechaMeta(a.c.timestamp).localeCompare(fechaMeta(b.c.timestamp)))
+      .map(({ c, raiz }) => {
+        const usuario = c.from?.username || c.username;
+        const dePagina = String(c.from?.id) === String(pag.ig_id) || (pag.ig_usuario && usuario === pag.ig_usuario);
+        return { id: c.id, clave: raiz, dePagina, autor: usuario, texto: c.text, at: fechaMeta(c.timestamp),
+          hilo: { autor_id: c.from?.id, autor_nombre: usuario, titulo: raiz === c.id ? c.text : null, ...post } };
+      });
+    await guardarLote(pag, "instagram", items, nuevos);
+  }
+}
+
+async function conversaciones(pag, token, desde, nuevos, instagram) {
+  const datos = { limit: "25", fields: "updated_time,participants,messages.limit(25){id,message,from,created_time,attachments{image_data{url},file_url}}" };
+  if (instagram) datos.platform = "instagram";
+  const r = await graph("GET", `${pag.page_id}/conversations`, token, datos);
+  const propios = new Set([String(pag.page_id), String(pag.ig_id || "")]);
+  for (const cv of r.data || []) {
+    if (fechaMeta(cv.updated_time) < desde) continue;
+    const cliente = (cv.participants?.data || []).find((p) => !propios.has(String(p.id)));
+    if (!cliente) continue;
+    const nombre = cliente.name || (cliente.username ? "@" + cliente.username : null);
+    const items = (cv.messages?.data || [])
+      .filter((m) => fechaMeta(m.created_time) >= desde)
+      .reverse()
+      .map((m) => {
+        const dePagina = propios.has(String(m.from?.id));
+        const a = (m.attachments?.data || [])[0];
+        return { id: m.id, clave: String(cliente.id), dePagina, autor: dePagina ? (instagram ? pag.ig_usuario || pag.nombre : pag.nombre) : nombre,
+          texto: m.message || "", adjunto: a ? a.image_data?.url || a.file_url || null : null, at: fechaMeta(m.created_time),
+          hilo: { autor_id: String(cliente.id), autor_nombre: nombre } };
+      });
+    // Un chat que lo empezó la página: el hilo se crea con el primer mensaje del cliente
+    await guardarLote(pag, instagram ? "instagram_dm" : "messenger", items, nuevos);
+  }
+}
+
+async function sincronizarPagina(pag) {
+  if (sincronizando.has(pag.id)) return sincronizando.get(pag.id);
+  const tarea = (async () => {
+    const token = tokenDe(pag);
+    const desde = new Date(Date.now() - DIAS_SYNC * 86400000).toISOString();
+    const nuevos = new Set(), errores = [];
+    const partes = [["comentarios de Facebook", () => comentariosFacebook(pag, token, desde, nuevos)],
+      ["Messenger", () => conversaciones(pag, token, desde, nuevos, false)]];
+    if (pag.ig_id) partes.push(["comentarios de Instagram", () => comentariosInstagram(pag, token, desde, nuevos)],
+      ["Instagram Direct", () => conversaciones(pag, token, desde, nuevos, true)]);
+    for (const [nombre, fn] of partes) {
+      try { await fn(); } catch (e) { errores.push(`${nombre}: ${e.message}`); }
+    }
+    // Lo que ya contestó la página antes de conectar no queda pendiente
+    for (const id of nuevos) {
+      const ult = await db.get(`SELECT de FROM wa_social_mensajes WHERE hilo_id = ? ORDER BY at DESC, id DESC LIMIT 1`, [id]);
+      if (ult && ult.de === "pagina") await db.run(`UPDATE wa_social_hilos SET estado = 'resuelto', no_leidos = 0 WHERE id = ?`, [id]);
+    }
+    await db.run(`UPDATE wa_social_paginas SET sincronizado_at = ? WHERE id = ?`, [ahora(), pag.id]);
+    if (errores.length) console.error(`[whatbot-social] traer recientes de ${pag.nombre}:`, errores.join(" | "));
+    return { nuevos: nuevos.size, errores };
+  })().finally(() => sincronizando.delete(pag.id));
+  sincronizando.set(pag.id, tarea);
+  return tarea;
+}
+
+// Al abrir o refrescar la bandeja: trae lo reciente de las páginas que llevan un rato sin mirarse
+async function sincronizarSiToca(userId, minutos = 2) {
+  const limite = new Date(Date.now() - minutos * 60000).toISOString();
+  const pags = await db.all(`SELECT * FROM wa_social_paginas WHERE user_id = ? AND (sincronizado_at IS NULL OR sincronizado_at < ?)`, [userId, limite]);
+  return Promise.all(pags.map((p) => sincronizarPagina(p).catch((e) => ({ nuevos: 0, errores: [e.message] }))));
+}
+
 // ---------------- API del panel (/api/whatbot/social, detrás del acceso de WhatBot) ----------------
 const router = express.Router();
 
@@ -347,6 +479,7 @@ router.delete("/paginas/:id", async (req, res) => {
 router.get("/hilos", async (req, res) => {
   try {
     await ensureTablas();
+    sincronizarSiToca(req.user.id).catch(() => {});
     const estado = ["abierto", "resuelto"].includes(req.query.estado) ? req.query.estado : null;
     const canal = CANALES.includes(req.query.canal) ? req.query.canal : null;
     const q = String(req.query.q || "").trim().slice(0, 60);
@@ -368,6 +501,14 @@ router.get("/hilos", async (req, res) => {
     const paginas = await db.get(`SELECT COUNT(*)::int AS n FROM wa_social_paginas WHERE user_id = ?`, [req.user.id]);
     res.json({ hilos, abiertos: n.abierto || 0, resueltos: n.resuelto || 0, paginas: paginas.n });
   } catch (e) { console.error("[whatbot-social] hilos:", e.message); res.status(500).json({ error: "Error cargando los comentarios" }); }
+});
+
+router.post("/sincronizar", async (req, res) => {
+  try {
+    await ensureTablas();
+    const r = await sincronizarSiToca(req.user.id, 0);
+    res.json({ ok: true, nuevos: r.reduce((n, x) => n + (x.nuevos || 0), 0), errores: r.flatMap((x) => x.errores || []) });
+  } catch (e) { res.status(500).json({ error: "No se pudo traer lo reciente" }); }
 });
 
 async function hiloPropio(req) {

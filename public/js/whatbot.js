@@ -2349,6 +2349,10 @@ window.wbIco = (function () {
       .wbc-fil button.on{border-color:#0ea5e9;background:#f0f9ff;color:#0369a1}
       .wbc-bus{padding:0 12px 10px}
       .wbc-bus input{width:100%;height:36px;border:1px solid var(--border);border-radius:9px;padding:0 12px;font:inherit;font-size:13px;box-sizing:border-box;background:transparent;color:inherit}
+      .wbc-sync{width:36px;height:36px;flex-shrink:0;border:1px solid var(--border);border-radius:9px;background:#fff;color:#0284c7;font-size:17px;font-weight:800;cursor:pointer}
+      .wbc-sync:hover{background:#f0f9ff;border-color:#7dd3fc}
+      .wbc-sync.gira{animation:wbcGiro .8s linear infinite;pointer-events:none}
+      @keyframes wbcGiro{to{transform:rotate(360deg)}}
       .wbc-lista{flex:1;overflow-y:auto;border-top:1px solid var(--border)}
       .wbc-it{display:flex;gap:10px;padding:12px;border-bottom:1px solid var(--border);cursor:pointer;align-items:flex-start}
       .wbc-it:hover{background:#f8fafc}
@@ -2637,7 +2641,7 @@ window.wbIco = (function () {
         <div class="wbc-est"></div>
         <div class="wbc-fil">${[["", "Todos", ""], ["facebook", "Facebook", FB], ["instagram", "Instagram", IG], ["messenger", "Messenger", MS], ["instagram_dm", "IG Direct", IG]]
           .map(([k, n, i]) => `<button data-canal="${k}" class="${st.canal === k ? "on" : ""}">${i}${n}</button>`).join("")}</div>
-        <div class="wbc-bus"><input placeholder="Buscar por nombre o texto…" value="${esc(st.q)}"></div>
+        <div class="wbc-bus" style="display:flex;gap:6px"><input placeholder="Buscar por nombre o texto…" value="${esc(st.q)}"><button class="wbc-sync" data-sync title="Traer de Facebook e Instagram los comentarios y mensajes de los últimos 7 días">↻</button></div>
         <div class="wbc-lista"><div class="wbc-vacio" style="padding:30px">Cargando…</div></div>
       </div>
       <div class="wbc-der"><div class="wbc-vacio">Cargando…</div></div>
@@ -2655,6 +2659,18 @@ window.wbIco = (function () {
       const t = e.target;
       const est = t.closest("[data-est]");
       if (est) { st.estado = est.dataset.est; return recargar(); }
+      const sy = t.closest("[data-sync]");
+      if (sy) {
+        sy.classList.add("gira");
+        try {
+          const r = await api("/sincronizar", { method: "POST" });
+          await recargar();
+          if (r.errores && r.errores.length) aviso("Traído con avisos", r.errores.join(" · "), true);
+          else aviso("Actualizado", r.nuevos ? `${r.nuevos} conversación(es) nueva(s) de los últimos 7 días.` : "No hay nada nuevo en los últimos 7 días.");
+        } catch (er) { aviso("No se pudo actualizar", er.message, true); }
+        sy.classList.remove("gira");
+        return;
+      }
       const can = t.closest("[data-canal]");
       if (can) { st.canal = can.dataset.canal; raiz.querySelectorAll("[data-canal]").forEach((b) => b.classList.toggle("on", b === can)); return recargar(); }
       const it = t.closest("[data-hilo]");
