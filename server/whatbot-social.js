@@ -129,8 +129,23 @@ function paginaCierre(ok, texto) {
 }
 
 // Guarda las páginas que el usuario eligió en Facebook y las suscribe al webhook
+// Permisos que el cliente desmarcó en la ventana de Facebook (sin ellos algo no funcionará)
+const NOMBRE_PERMISO = {
+  pages_read_engagement: "leer comentarios", pages_read_user_content: "leer comentarios", pages_manage_engagement: "responder, ocultar y eliminar comentarios",
+  pages_manage_metadata: "recibir avisos de la página", pages_messaging: "Messenger", pages_show_list: "ver tus páginas",
+  instagram_basic: "Instagram", instagram_manage_comments: "comentarios de Instagram", instagram_manage_messages: "Instagram Direct",
+};
+async function permisosQueFaltan(tokenUsuario) {
+  const r = await graph("GET", "me/permissions", tokenUsuario).catch(() => null);
+  if (!r || !Array.isArray(r.data)) return [];
+  const dados = new Set(r.data.filter((p) => p.status === "granted").map((p) => p.permission));
+  return [...new Set(Object.keys(NOMBRE_PERMISO).filter((p) => !dados.has(p)).map((p) => NOMBRE_PERMISO[p]))];
+}
+
 async function guardarPaginas(userId, tokenUsuario) {
   await ensureTablas();
+  const faltan = await permisosQueFaltan(tokenUsuario);
+  const avisoPermisos = faltan.length ? `Faltan permisos (${faltan.join(", ")}): pulsa Conectar otra vez y acéptalos todos.` : null;
   const r = await graph("GET", "me/accounts", tokenUsuario, {
     fields: "id,name,access_token,picture{url},instagram_business_account{id,username,profile_picture_url}", limit: "100" });
   const paginas = r.data || [];
@@ -145,6 +160,7 @@ async function guardarPaginas(userId, tokenUsuario) {
       // "feed": comentarios de Facebook (y requisito para los avisos de Instagram); "messages": Messenger e Instagram Direct
       await graph("POST", `${p.id}/subscribed_apps`, p.access_token, { subscribed_fields: "feed,messages,message_echoes" });
     } catch (e) { error = "No se pudo activar el aviso de comentarios: " + e.message; }
+    if (avisoPermisos) error = error ? avisoPermisos + " " + error : avisoPermisos;
     const vals = [p.name, p.picture?.data?.url || null, cifrar(p.access_token), ig.id || null, ig.username || null, ig.profile_picture_url || null, error];
     if (existe) {
       await db.run(`UPDATE wa_social_paginas SET nombre = ?, foto = ?, token_cifrado = ?, ig_id = ?, ig_usuario = ?, ig_foto = ?, last_error = ? WHERE id = ?`, [...vals, existe.id]);
@@ -154,7 +170,7 @@ async function guardarPaginas(userId, tokenUsuario) {
     }
     hechas.push(p.name + (ig.username ? ` + @${ig.username}` : ""));
   }
-  return { hechas, ajenas };
+  return { hechas, ajenas, avisoPermisos };
 }
 
 // GET /api/meta-oauth/callback con state p = "wb-social" (lo reparte index.js)
@@ -174,8 +190,9 @@ async function oauthCallback(req, res) {
         grant_type: "fb_exchange_token", client_id: process.env.META_APP_ID, client_secret: process.env.META_APP_SECRET, fb_exchange_token: token });
       token = largo.access_token || token;
     } catch {}
-    const { hechas, ajenas } = await guardarPaginas(st.uid, token);
+    const { hechas, ajenas, avisoPermisos } = await guardarPaginas(st.uid, token);
     let texto = hechas.length ? `Conectado: ${hechas.join(", ")}.` : "";
+    if (avisoPermisos) texto += " ⚠️ " + avisoPermisos;
     if (ajenas.length) texto += ` Ya están conectadas en otra cuenta de ProfitCOD: ${ajenas.join(", ")}.`;
     return res.send(paginaCierre(hechas.length > 0, texto.trim()));
   } catch (e) {
