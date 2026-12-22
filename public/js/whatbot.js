@@ -2620,6 +2620,7 @@ window.wbIco = (function () {
   }
   async function abrirHilo(id) {
     st.activo = id; st.det = null; st.borrador = "";
+    const ta0 = raiz && raiz.querySelector("#wbc-texto"); if (ta0) ta0.value = "";
     pintarLista(); pintarDetalle(true);
     try { await cargarDetalle(); } catch (e) { aviso("Error", e.message, true); }
     const h = st.hilos.find((x) => x.id === id);
@@ -2739,7 +2740,7 @@ window.wbIco = (function () {
         raiz.querySelectorAll("[data-enviar]").forEach((b) => (b.disabled = true));
         try {
           await api("/hilos/" + st.det.hilo.id + "/responder", { method: "POST", body: JSON.stringify({ texto, resolver: en.dataset.enviar === "1" }) });
-          st.borrador = "";
+          st.borrador = ""; if (ta) ta.value = "";
           await cargarDetalle(); await cargarLista();
           pintarLista(); pintarDetalle(true);
         } catch (er) {
