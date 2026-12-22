@@ -344,11 +344,16 @@ async function guardarLote(pag, canal, items, nuevos) {
 
 async function comentariosFacebook(pag, token, desde, nuevos) {
   const campos = `id,message,full_picture,permalink_url,comments.filter(stream).order(reverse_chronological).limit(100){id,message,from,created_time,parent{id},attachment{media}}`;
-  const posts = [];
-  for (const ruta of ["published_posts", "ads_posts"]) {
-    const r = await graph("GET", `${pag.page_id}/${ruta}`, token, { fields: campos, limit: "25" }).catch((e) => (ruta === "published_posts" ? Promise.reject(e) : { data: [] }));
-    posts.push(...(r.data || []));
-  }
+  const posts = [], info = { publicaciones: 0, anuncios: 0, error_anuncios: null, comentarios: 0 };
+  const pub = await graph("GET", `${pag.page_id}/published_posts`, token, { fields: campos, limit: "25" });
+  posts.push(...(pub.data || []));
+  info.publicaciones = (pub.data || []).length;
+  // Publicaciones de anuncios (no salen en las publicaciones normales)
+  try {
+    const ads = await graph("GET", `${pag.page_id}/ads_posts`, token, { fields: campos, limit: "25" });
+    posts.push(...(ads.data || []));
+    info.anuncios = (ads.data || []).length;
+  } catch (e) { info.error_anuncios = e.message; }
   const vistos = new Set();
   for (const p of posts) {
     if (vistos.has(p.id)) continue;
@@ -358,6 +363,7 @@ async function comentariosFacebook(pag, token, desde, nuevos) {
       .sort((a, b) => fechaMeta(a.created_time).localeCompare(fechaMeta(b.created_time)))
       .map((c) => {
         const raiz = c.parent?.id || c.id;
+        info.comentarios++;
         return { id: c.id, clave: raiz, dePagina: String(c.from?.id) === String(pag.page_id), autor: c.from?.name, texto: c.message,
           adjunto: c.attachment?.media?.image?.src || null, at: fechaMeta(c.created_time),
           hilo: { autor_id: c.from?.id, autor_nombre: c.from?.name, titulo: raiz === c.id ? c.message : null,
@@ -365,11 +371,13 @@ async function comentariosFacebook(pag, token, desde, nuevos) {
       });
     await guardarLote(pag, "facebook", items, nuevos);
   }
+  return info;
 }
 
 async function comentariosInstagram(pag, token, desde, nuevos) {
   const r = await graph("GET", `${pag.ig_id}/media`, token, { limit: "25",
     fields: "id,caption,media_url,thumbnail_url,permalink,media_type,comments.limit(50){id,text,timestamp,from,username,replies.limit(50){id,text,timestamp,from,username}}" });
+  let n = 0;
   for (const m of r.data || []) {
     const post = { post_id: m.id, post_texto: m.caption, post_imagen: m.media_type === "VIDEO" ? m.thumbnail_url : m.media_url, post_url: m.permalink };
     const todos = [];
@@ -387,7 +395,9 @@ async function comentariosInstagram(pag, token, desde, nuevos) {
           hilo: { autor_id: c.from?.id, autor_nombre: usuario, titulo: raiz === c.id ? c.text : null, ...post } };
       });
     await guardarLote(pag, "instagram", items, nuevos);
+    n += items.length;
   }
+  return { publicaciones: (r.data || []).length, comentarios: n };
 }
 
 async function conversaciones(pag, token, desde, nuevos, instagram) {
@@ -395,8 +405,10 @@ async function conversaciones(pag, token, desde, nuevos, instagram) {
   if (instagram) datos.platform = "instagram";
   const r = await graph("GET", `${pag.page_id}/conversations`, token, datos);
   const propios = new Set([String(pag.page_id), String(pag.ig_id || "")]);
+  let recientes = 0;
   for (const cv of r.data || []) {
     if (fechaMeta(cv.updated_time) < desde) continue;
+    recientes++;
     const cliente = (cv.participants?.data || []).find((p) => !propios.has(String(p.id)));
     if (!cliente) continue;
     const nombre = cliente.name || (cliente.username ? "@" + cliente.username : null);
@@ -413,6 +425,7 @@ async function conversaciones(pag, token, desde, nuevos, instagram) {
     // Un chat que lo empezó la página: el hilo se crea con el primer mensaje del cliente
     await guardarLote(pag, instagram ? "instagram_dm" : "messenger", items, nuevos);
   }
+  return { conversaciones: (r.data || []).length, recientes };
 }
 
 async function sincronizarPagina(pag) {
@@ -420,13 +433,13 @@ async function sincronizarPagina(pag) {
   const tarea = (async () => {
     const token = tokenDe(pag);
     const desde = new Date(Date.now() - DIAS_SYNC * 86400000).toISOString();
-    const nuevos = new Set(), errores = [];
+    const nuevos = new Set(), errores = [], resumen = {};
     const partes = [["comentarios de Facebook", () => comentariosFacebook(pag, token, desde, nuevos)],
       ["Messenger", () => conversaciones(pag, token, desde, nuevos, false)]];
     if (pag.ig_id) partes.push(["comentarios de Instagram", () => comentariosInstagram(pag, token, desde, nuevos)],
       ["Instagram Direct", () => conversaciones(pag, token, desde, nuevos, true)]);
     for (const [nombre, fn] of partes) {
-      try { await fn(); } catch (e) { errores.push(`${nombre}: ${e.message}`); }
+      try { resumen[nombre] = await fn(); } catch (e) { errores.push(`${nombre}: ${e.message}`); resumen[nombre] = { error: e.message }; }
     }
     // Lo que ya contestó la página antes de conectar no queda pendiente
     for (const id of nuevos) {
@@ -435,7 +448,7 @@ async function sincronizarPagina(pag) {
     }
     await db.run(`UPDATE wa_social_paginas SET sincronizado_at = ? WHERE id = ?`, [ahora(), pag.id]);
     if (errores.length) console.error(`[whatbot-social] traer recientes de ${pag.nombre}:`, errores.join(" | "));
-    return { nuevos: nuevos.size, errores };
+    return { pagina: pag.nombre, instagram: pag.ig_usuario || null, nuevos: nuevos.size, errores, resumen };
   })().finally(() => sincronizando.delete(pag.id));
   sincronizando.set(pag.id, tarea);
   return tarea;
@@ -507,7 +520,7 @@ router.post("/sincronizar", async (req, res) => {
   try {
     await ensureTablas();
     const r = await sincronizarSiToca(req.user.id, 0);
-    res.json({ ok: true, nuevos: r.reduce((n, x) => n + (x.nuevos || 0), 0), errores: r.flatMap((x) => x.errores || []) });
+    res.json({ ok: true, nuevos: r.reduce((n, x) => n + (x.nuevos || 0), 0), errores: r.flatMap((x) => x.errores || []), paginas: r });
   } catch (e) { res.status(500).json({ error: "No se pudo traer lo reciente" }); }
 });
 

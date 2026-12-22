@@ -2631,6 +2631,35 @@ window.wbIco = (function () {
     pintarLista(); pintarDetalle(false);
   }
 
+  // Qué ha encontrado en Meta cada página (botón ↻)
+  function resumenSync(r) {
+    const err = (t) => `<div style="color:#dc2626;font-size:12px;margin-top:2px">⚠️ ${esc(t)}</div>`;
+    const fila = (titulo, x, txt) => `<div style="padding:6px 0;border-top:1px dashed #e5e7eb"><b style="font-size:12.5px">${titulo}</b>
+      <div style="font-size:12.5px;color:#475569">${x && x.error ? "" : txt(x || {})}</div>${x && x.error ? err(x.error) : ""}</div>`;
+    const html = (r.paginas || []).map((p) => {
+      const z = p.resumen || {};
+      const fb = z["comentarios de Facebook"] || {};
+      return `<div style="border:1px solid #e5e7eb;border-radius:12px;padding:10px 14px;margin-bottom:10px">
+        <div style="font-weight:800;font-size:14px;margin-bottom:4px">${esc(p.pagina)} ${p.instagram ? '<span style="color:#c13584;font-weight:700;font-size:12px">@' + esc(p.instagram) + "</span>" : '<span style="color:#94a3b8;font-weight:600;font-size:12px">sin Instagram</span>'}</div>
+        ${fila("Comentarios de Facebook", fb, (x) => `${x.publicaciones || 0} publicaciones y ${x.anuncios || 0} anuncios revisados · <b>${x.comentarios || 0}</b> comentarios de los últimos 7 días`)}
+        ${fb.error_anuncios ? err("Anuncios: " + fb.error_anuncios) : ""}
+        ${fila("Messenger", z.Messenger, (x) => `${x.conversaciones || 0} conversaciones revisadas · <b>${x.recientes || 0}</b> con mensajes de los últimos 7 días`)}
+        ${p.instagram ? fila("Comentarios de Instagram", z["comentarios de Instagram"], (x) => `${x.publicaciones || 0} publicaciones · <b>${x.comentarios || 0}</b> comentarios de los últimos 7 días`)
+          + fila("Instagram Direct", z["Instagram Direct"], (x) => `${x.conversaciones || 0} conversaciones · <b>${x.recientes || 0}</b> de los últimos 7 días`) : ""}
+      </div>`;
+    }).join("") || '<div style="color:#64748b">No hay páginas conectadas.</div>';
+    document.getElementById("wbc-resumen")?.remove();
+    const ov = document.createElement("div");
+    ov.id = "wbc-resumen";
+    ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:99999;padding:16px";
+    ov.innerHTML = `<div style="background:#fff;color:#1f2937;border-radius:16px;width:100%;max-width:560px;max-height:88vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3)">
+      <div style="padding:14px 18px;border-bottom:1px solid #e5e7eb;display:flex;justify-content:space-between;align-items:center"><b style="font-size:15px">↻ Traído de Facebook e Instagram</b>
+        <button data-cerrar style="border:none;background:none;font-size:22px;cursor:pointer;color:#6b7280">×</button></div>
+      <div style="padding:14px 18px;overflow-y:auto"><div style="font-size:13px;margin-bottom:10px">${r.nuevos ? `<b>${r.nuevos}</b> conversación(es) nueva(s).` : "No hay conversaciones nuevas."}</div>${html}</div></div>`;
+    ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest("[data-cerrar]")) ov.remove(); });
+    document.body.appendChild(ov);
+  }
+
   window.wbRenderComentarios = function (box) {
     estilos();
     box.className = "card";
@@ -2665,8 +2694,7 @@ window.wbIco = (function () {
         try {
           const r = await api("/sincronizar", { method: "POST" });
           await recargar();
-          if (r.errores && r.errores.length) aviso("Traído con avisos", r.errores.join(" · "), true);
-          else aviso("Actualizado", r.nuevos ? `${r.nuevos} conversación(es) nueva(s) de los últimos 7 días.` : "No hay nada nuevo en los últimos 7 días.");
+          resumenSync(r);
         } catch (er) { aviso("No se pudo actualizar", er.message, true); }
         sy.classList.remove("gira");
         return;
