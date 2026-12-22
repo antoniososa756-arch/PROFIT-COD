@@ -2828,10 +2828,6 @@ window.wbIco = (function () {
     if (admin) {
       h += `<div class="wbp-caja"><div class="wbp-tit">Vista previa de los planes</div>
         <div class="wbp-sub">Así ven los planes tus clientes. Las cuentas de administrador no pagan WhatBot: solo ven y gestionan. Las cuentas de apoyo nunca ven esta pantalla; usan el plan de la cuenta que las creó.</div></div>`;
-    } else if (est.cortesia && !(sus && sus.activa)) {
-      h += `<div class="wbp-caja wbp-actual"><div class="ico">🎁</div>
-        <div class="txt"><div class="wbp-sub">Tu plan de WhatBot</div><b>Acceso gratuito</b>
-          <div class="wbp-sub" style="margin-top:4px">El administrador te ha dado WhatBot gratis y sin límite de chats. No necesitas contratar ningún plan.</div></div></div>`;
     } else if (sus && sus.plan) {
       const [txt, cls] = ESTADOS[sus.estado] || [sus.estado, "aviso"];
       const fin = sus.estado === "canceled" ? "" : sus.plan_pendiente
@@ -2910,14 +2906,12 @@ window.wbIco = (function () {
   // gratis (WhatBot no tiene prueba) ni permisos (en WhatBot el acceso es completo).
   const NOMBRE_PLAN = { basico: "Básico", ilimitado: "Ilimitado" };
   const COLOR_PLAN = { basico: "#22c55e", ilimitado: "#0ea5e9" };
-  const seccionDe = (u) => (u.role !== "cliente" ? "otros" : u.activa && u.plan ? u.plan : u.cortesia ? "gratis" : "sin_plan");
+  const seccionDe = (u) => (u.role !== "cliente" ? "otros" : u.activa && u.plan ? u.plan : "sin_plan");
   const pildora = (txt, color) => `<span style="display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;color:${color};background:${color}1f;border:1px solid ${color}55;white-space:nowrap">${txt}</span>`;
   function planDe(u) {
     if (u.role === "admin") return `<span class="wbp-sub">No paga</span>`;
     if (u.role === "apoyo") return `<span class="wbp-sub">Usa el plan de ${esc(u.creador || "su creador")}</span>`;
-    const regalo = `<button data-cortesia="${u.id}" data-v="${u.cortesia ? 0 : 1}" title="${u.cortesia ? "Quitar el acceso gratuito" : "Dar WhatBot gratis y sin límite a esta cuenta"}" style="border:none;background:none;padding:0;font:inherit;font-size:10.5px;font-weight:700;color:${u.cortesia ? "#dc2626" : "#0284c7"};cursor:pointer">${u.cortesia ? "Quitar gratis" : "🎁 Dar gratis"}</button>`;
-    if (u.cortesia) return `<div style="display:flex;flex-direction:column;align-items:flex-start;gap:2px">${pildora("🎁 Gratis", "#0ea5e9")}${regalo}</div>`;
-    if (!u.activa || !u.plan) return `<div style="display:flex;flex-direction:column;align-items:flex-start;gap:2px">${pildora(u.estado === "past_due" ? "Pago fallido" : "Sin plan", u.estado === "past_due" ? "#ef4444" : "#6b7280")}${regalo}</div>`;
+    if (!u.activa || !u.plan) return `<div style="display:flex">${pildora(u.estado === "past_due" ? "Pago fallido" : "Sin plan", u.estado === "past_due" ? "#ef4444" : "#6b7280")}</div>`;
     const extra = u.plan_pendiente ? `Pasa a ${NOMBRE_PLAN[u.plan_pendiente]} el ${dia(u.periodo_fin)}`
       : u.cancela_al_final ? `Cancela el ${dia(u.periodo_fin)}` : `Renueva el ${dia(u.periodo_fin)}`;
     return `<div style="display:flex;flex-direction:column;align-items:flex-start;gap:2px">${pildora(NOMBRE_PLAN[u.plan], COLOR_PLAN[u.plan])}<span style="font-size:10.5px;color:#9ca3af">${extra}</span></div>`;
@@ -2948,7 +2942,6 @@ window.wbIco = (function () {
       { key: "todos", name: "Todos", color: "#e3e3e3" },
       { key: "basico", name: "Básico", color: COLOR_PLAN.basico },
       { key: "ilimitado", name: "Ilimitado", color: COLOR_PLAN.ilimitado },
-      { key: "gratis", name: "Gratis", color: "#0ea5e9" },
       { key: "sin_plan", name: "Sin plan", color: "#6b6b6b" },
     ];
     let sel = "todos";
@@ -2960,19 +2953,6 @@ window.wbIco = (function () {
         : `<div style="padding:18px;color:#a1a1a1;font-size:13px;text-align:center">No hay cuentas en esta sección</div>`;
     };
     box.querySelector("#wbc-cards").addEventListener("click", (e) => { const c = e.target.closest("[data-sec]"); if (c) { sel = c.dataset.sec; pintar(); } });
-    box.querySelector("#wbc-tabla").addEventListener("click", async (e) => {
-      const b = e.target.closest("[data-cortesia]");
-      if (!b) return;
-      const dar = b.dataset.v === "1";
-      const u = cuentas.find((x) => String(x.id) === b.dataset.cortesia);
-      if (!confirm(dar ? `¿Dar WhatBot gratis y sin límite a ${u?.email}? Su equipo de apoyo también podrá usarlo.` : `¿Quitar el acceso gratuito a ${u?.email}? Necesitará contratar un plan para seguir usando WhatBot.`)) return;
-      try {
-        await api("/admin/cuentas/" + b.dataset.cortesia + "/cortesia", { method: "PUT", body: JSON.stringify({ cortesia: dar }) });
-        if (u) u.cortesia = dar;
-        pintar();
-        aviso(dar ? "🎁 Acceso gratuito activado" : "Acceso gratuito quitado", u?.email || "");
-      } catch (er) { aviso("No se pudo", er.message, true); }
-    });
     pintar();
   };
 

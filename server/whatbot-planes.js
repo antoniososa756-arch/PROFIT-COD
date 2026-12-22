@@ -59,8 +59,6 @@ async function ensureTablas() {
   // Bajada programada: sigue con el plan pagado hasta que acabe el mes (pendiente_hasta)
   await db.run(`ALTER TABLE wa_suscripciones ADD COLUMN IF NOT EXISTS plan_pendiente TEXT`);
   await db.run(`ALTER TABLE wa_suscripciones ADD COLUMN IF NOT EXISTS pendiente_hasta TIMESTAMPTZ`);
-  // Cortesía: el administrador da WhatBot gratis y sin límite a una cuenta (p. ej. la de revisión de Meta)
-  await db.run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS wa_cortesia BOOLEAN DEFAULT false`);
   tablasListas = true;
 }
 
@@ -155,15 +153,8 @@ async function tienePlan(userId) {
 // apoyo usan el plan de la cuenta que las creó (req.user.id ya es el del creador)
 // y se bloquean si este deja de pagar.
 const ABIERTO_A_CLIENTES = false;
-// Cuenta con WhatBot gratis (cortesía); para una cuenta de apoyo, req.user.id ya es el de su creador
-async function esCortesia(userId) {
-  await ensureTablas();
-  const u = await db.get("SELECT wa_cortesia FROM users WHERE id = $1", [userId]).catch(() => null);
-  return !!u?.wa_cortesia;
-}
 async function acceso(user) {
   if (user?.role === "admin" || user?.parent_role === "admin") return { ok: true, abierto: true };
-  if (user?.id && await esCortesia(user.id)) return { ok: true, abierto: true, cortesia: true };
   if (!ABIERTO_A_CLIENTES) return { ok: false, abierto: false, motivo: "WhatBot aún no está disponible" };
   if (await tienePlan(user.id).catch(() => false)) return { ok: true, abierto: true };
   return { ok: false, abierto: true, sin_plan: true, motivo: user?.role === "apoyo"
@@ -184,9 +175,8 @@ async function usoChats(userId) {
 // Antes de abrir un chat nuevo (flujos, nuevo chat): error si ya llegó al límite
 // de su plan. Los chats que ya existen no cuentan. El administrador no tiene límite.
 async function comprobarChatNuevo(userId) {
-  await ensureTablas();
-  const u = await db.get("SELECT role, wa_cortesia FROM users WHERE id = $1", [userId]).catch(() => null);
-  if (u?.role === "admin" || u?.wa_cortesia) return;
+  const u = await db.get("SELECT role FROM users WHERE id = $1", [userId]).catch(() => null);
+  if (u?.role === "admin") return;
   const uso = await usoChats(userId);
   if (uso.limite != null && uso.usados >= uso.limite) {
     const e = new Error(`Has llegado a los ${uso.limite} chats nuevos de tu plan ${PLANES[uso.plan].nombre} este mes. Pásate al plan Ilimitado para seguir abriendo chats nuevos.`);
@@ -227,7 +217,6 @@ router.get("/estado", sinApoyo, async (req, res) => {
         plan_pendiente: PLANES[s.plan_pendiente] ? aPlan(s.plan_pendiente) : null,
       } : null,
       uso,
-      cortesia: await esCortesia(req.user.id),
     });
   } catch (e) { fallo(res, e); }
 });
@@ -394,7 +383,7 @@ router.get("/admin/cuentas", soloAdmin, async (req, res) => {
   try {
     await ensureTablas();
     await require("./whatbot").ensureTablas();
-    const filas = await db.all(`SELECT u.id, u.email, u.role, u.active, u.parent_user_id, pu.email AS creador, u.wa_cortesia,
+    const filas = await db.all(`SELECT u.id, u.email, u.role, u.active, u.parent_user_id, pu.email AS creador,
         s.plan, s.estado, s.periodo_fin, s.cancela_al_final, s.plan_pendiente,
         (SELECT COUNT(*) FROM wa_contactos c WHERE c.user_id = u.id
            AND c.created_at >= to_char(COALESCE(CASE WHEN s.estado IN ('active','trialing') THEN s.periodo_inicio END, date_trunc('month', now())) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')) AS chats
@@ -405,20 +394,8 @@ router.get("/admin/cuentas", soloAdmin, async (req, res) => {
       id: f.id, email: f.email, role: f.role, active: f.active, creador: f.creador || null,
       plan: PLANES[f.plan] ? f.plan : null, estado: f.estado || null, activa: vigente(f),
       periodo_fin: f.periodo_fin, cancela_al_final: !!f.cancela_al_final, plan_pendiente: PLANES[f.plan_pendiente] ? f.plan_pendiente : null,
-      chats: Number(f.chats || 0), limite: vigente(f) && PLANES[f.plan] ? PLANES[f.plan].chats : null, cortesia: !!f.wa_cortesia,
+      chats: Number(f.chats || 0), limite: vigente(f) && PLANES[f.plan] ? PLANES[f.plan].chats : null,
     })));
-  } catch (e) { fallo(res, e); }
-});
-
-// Dar o quitar WhatBot gratis (solo a cuentas de cliente; su equipo de apoyo lo usa igual)
-router.put("/admin/cuentas/:id/cortesia", soloAdmin, async (req, res) => {
-  try {
-    await ensureTablas();
-    const u = await db.get("SELECT id, role FROM users WHERE id = $1", [req.params.id]);
-    if (!u) return res.status(404).json({ error: "Cuenta no encontrada" });
-    if (u.role !== "cliente") return res.status(400).json({ error: "Solo se da a cuentas de cliente (su equipo de apoyo lo usa igual)" });
-    await db.run("UPDATE users SET wa_cortesia = $1 WHERE id = $2", [!!req.body?.cortesia, u.id]);
-    res.json({ ok: true });
   } catch (e) { fallo(res, e); }
 });
 
