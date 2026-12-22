@@ -22,7 +22,7 @@ const API = `https://graph.facebook.com/${VERSION}`;
 const REDIRECT = process.env.META_REDIRECT_URI || "https://profitcod.com/api/meta-oauth/callback";
 const PERMISOS = [
   "pages_show_list", "pages_read_engagement", "pages_read_user_content", "pages_manage_engagement",
-  "pages_manage_metadata", "pages_messaging", "pages_manage_ads", "business_management",
+  "pages_manage_metadata", "pages_messaging", "ads_read", "business_management",
   "instagram_basic", "instagram_manage_comments", "instagram_manage_messages",
 ];
 const CANALES = ["facebook", "instagram", "messenger", "instagram_dm"];
@@ -45,6 +45,13 @@ async function ensureTablas() {
     created_at TEXT
   )`);
   await db.run(`ALTER TABLE wa_social_paginas ADD COLUMN IF NOT EXISTS sincronizado_at TEXT`);
+  // Acceso de la persona que conectó (para ver sus anuncios con ads_read; caduca a los ~60 días)
+  await db.run(`CREATE TABLE IF NOT EXISTS wa_social_usuarios (
+    user_id INTEGER PRIMARY KEY,
+    token_cifrado TEXT NOT NULL,
+    expira TEXT,
+    updated_at TEXT
+  )`);
   await db.run(`CREATE TABLE IF NOT EXISTS wa_social_hilos (
     id SERIAL PRIMARY KEY,
     user_id INTEGER NOT NULL,
@@ -133,7 +140,7 @@ function paginaCierre(ok, texto) {
 // Permisos que el cliente desmarcó en la ventana de Facebook (sin ellos algo no funcionará)
 const NOMBRE_PERMISO = {
   pages_read_engagement: "leer comentarios", pages_read_user_content: "leer comentarios", pages_manage_engagement: "responder, ocultar y eliminar comentarios",
-  pages_manage_metadata: "recibir avisos de la página", pages_messaging: "Messenger", pages_manage_ads: "comentarios de anuncios", pages_show_list: "ver tus páginas",
+  pages_manage_metadata: "recibir avisos de la página", pages_messaging: "Messenger", ads_read: "comentarios de anuncios", pages_show_list: "ver tus páginas",
   instagram_basic: "Instagram", instagram_manage_comments: "comentarios de Instagram", instagram_manage_messages: "Instagram Direct",
 };
 async function permisosQueFaltan(tokenUsuario) {
@@ -185,12 +192,18 @@ async function oauthCallback(req, res) {
     const corto = await graph("GET", "oauth/access_token", null, {
       client_id: process.env.META_APP_ID, client_secret: process.env.META_APP_SECRET, redirect_uri: REDIRECT, code: String(req.query.code || "") });
     // Con un token de usuario de larga duración, los tokens de las páginas no caducan
-    let token = corto.access_token;
+    let token = corto.access_token, expira = corto.expires_in ? new Date(Date.now() + corto.expires_in * 1000).toISOString() : null;
     try {
       const largo = await graph("GET", "oauth/access_token", null, {
         grant_type: "fb_exchange_token", client_id: process.env.META_APP_ID, client_secret: process.env.META_APP_SECRET, fb_exchange_token: token });
       token = largo.access_token || token;
+      if (largo.expires_in) expira = new Date(Date.now() + largo.expires_in * 1000).toISOString();
     } catch {}
+    await ensureTablas();
+    await db.run(`INSERT INTO wa_social_usuarios (user_id, token_cifrado, expira, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (user_id) DO UPDATE SET token_cifrado = EXCLUDED.token_cifrado, expira = EXCLUDED.expira, updated_at = EXCLUDED.updated_at`,
+      [st.uid, cifrar(token), expira, ahora()]);
+    anunciosCache.delete(st.uid);
     const { hechas, ajenas, avisoPermisos } = await guardarPaginas(st.uid, token);
     sincronizarSiToca(st.uid, 0).catch(() => {});
     let texto = hechas.length ? `Conectado: ${hechas.join(", ")}.` : "";
@@ -342,17 +355,47 @@ async function guardarLote(pag, canal, items, nuevos) {
   }
 }
 
+// Publicaciones (page_post_id) de los anuncios activos de todas las cuentas publicitarias del usuario.
+// Se guarda 2 minutos para no repetir la consulta en cada página.
+const anunciosCache = new Map();
+async function anunciosActivos(userId) {
+  const c = anunciosCache.get(userId);
+  if (c && Date.now() - c.t < 120000) return c.p;
+  const p = (async () => {
+    const u = await db.get(`SELECT token_cifrado, expira FROM wa_social_usuarios WHERE user_id = ?`, [userId]);
+    if (!u) throw new Error("Vuelve a pulsar «Conectar Facebook e Instagram» para leer los comentarios de tus anuncios");
+    if (u.expira && u.expira < ahora()) throw new Error("El acceso a tus anuncios ha caducado: vuelve a pulsar «Conectar Facebook e Instagram»");
+    const token = descifrar(u.token_cifrado);
+    const cuentas = await graph("GET", "me/adaccounts", token, { fields: "id", limit: "100" });
+    const ids = new Set();
+    for (const cta of cuentas.data || []) {
+      let r = await graph("GET", `${cta.id}/ads`, token, { fields: "creative{effective_object_story_id}", limit: "200",
+        filtering: JSON.stringify([{ field: "effective_status", operator: "IN", value: ["ACTIVE"] }]) }).catch(() => ({ data: [] }));
+      for (const ad of r.data || []) if (ad.creative?.effective_object_story_id) ids.add(ad.creative.effective_object_story_id);
+    }
+    return [...ids];
+  })();
+  anunciosCache.set(userId, { t: Date.now(), p });
+  p.catch(() => anunciosCache.delete(userId));
+  return p;
+}
+
 async function comentariosFacebook(pag, token, desde, nuevos) {
   const campos = `id,message,full_picture,permalink_url,comments.filter(stream).order(reverse_chronological).limit(100){id,message,from,created_time,parent{id},attachment{media}}`;
   const posts = [], info = { publicaciones: 0, anuncios: 0, error_anuncios: null, comentarios: 0 };
   const pub = await graph("GET", `${pag.page_id}/published_posts`, token, { fields: campos, limit: "25" });
   posts.push(...(pub.data || []));
   info.publicaciones = (pub.data || []).length;
-  // Publicaciones de anuncios (no salen en las publicaciones normales)
+  // Publicaciones de los anuncios activos (no salen en las publicaciones normales):
+  // se sacan de las cuentas publicitarias de quien conectó y se leen con el acceso de la página
   try {
-    const ads = await graph("GET", `${pag.page_id}/ads_posts`, token, { fields: campos, limit: "25" });
-    posts.push(...(ads.data || []));
-    info.anuncios = (ads.data || []).length;
+    const ids = (await anunciosActivos(pag.user_id)).filter((id) => id.startsWith(pag.page_id + "_"));
+    for (let i = 0; i < ids.length; i += 25) {
+      const r = await graph("GET", "", token, { ids: ids.slice(i, i + 25).join(","), fields: campos });
+      const lote = Object.values(r || {});
+      posts.push(...lote);
+      info.anuncios += lote.length;
+    }
   } catch (e) { info.error_anuncios = e.message; }
   const vistos = new Set();
   for (const p of posts) {
