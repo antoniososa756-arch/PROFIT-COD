@@ -2492,9 +2492,9 @@ body.app-whatbot:not(.dark) .content { box-shadow: 0 1px 4px rgba(3,105,161,.10)
 body.dark.app-whatbot .sidebar, body.dark.app-whatbot .topbar, body.dark.app-whatbot .main, body.dark.app-whatbot .layout { background: #0b2233; }
 
 /* Felicitación de Navidad y Año Nuevo (junto al título de la sección) */
-.navidad-banner{position:absolute;right:0;top:-8px;display:flex;align-items:center;gap:12px;padding:10px 22px 10px 40px;border-radius:16px;
+.navidad-banner{position:absolute;right:0;top:-1px;display:flex;align-items:center;gap:12px;padding:10px 22px 10px 40px;border-radius:16px;
   background:linear-gradient(120deg,#7f1d1d 0%,#b91c1c 45%,#15803d 100%);color:#fff;box-shadow:0 8px 22px rgba(185,28,28,.28);z-index:2;max-width:56%}
-.navidad-gorro{position:absolute;left:-14px;top:-22px;width:46px;height:38px;transform:rotate(-22deg);filter:drop-shadow(0 3px 4px rgba(0,0,0,.25));z-index:3}
+.navidad-gorro{position:absolute;left:-14px;top:-17px;width:46px;height:38px;transform:rotate(-22deg);filter:drop-shadow(0 3px 4px rgba(0,0,0,.25));z-index:3}
 .navidad-nieve{position:absolute;inset:0;overflow:hidden;border-radius:16px;pointer-events:none}
 .navidad-nieve i{position:absolute;top:-14px;font-style:normal;color:#fff;opacity:.85;animation:navidadCae linear infinite}
 @keyframes navidadCae{0%{transform:translateY(0) rotate(0)}100%{transform:translateY(80px) rotate(200deg);opacity:0}}
