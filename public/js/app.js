@@ -1270,9 +1270,10 @@ function loadApp(section) {
           </div>
 
           <div class="content">
-            <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;position:relative;">
               <span style="display:inline-block;width:4px;height:22px;background:#22c55e;border-radius:3px;flex-shrink:0;"></span>
               <h2 id="title" style="margin:0;"></h2>
+              ${htmlNavidad()}
             </div>
             <div id="subtitle"></div>
 
@@ -2862,6 +2863,26 @@ const WB_SECCIONES = {
 // el admin y sus cuentas de apoyo siempre, sin pagar; los clientes solo con plan
 // de WhatBot (no hay días gratis) y sus cuentas de apoyo con el plan de su creador.
 let __wbAcceso = null;
+// Felicitación de Navidad y Año Nuevo junto al título (de momento solo la ve el administrador; hasta el 7 de enero de 2027)
+function htmlNavidad() {
+  if (currentUser?.role !== "Administrador" || Date.now() > new Date("2027-01-08T00:00:00+01:00").getTime()) return "";
+  const copos = Array.from({ length: 14 }, (_, i) =>
+    `<i style="left:${(i * 7.3 + 3) % 100}%;animation-delay:-${(i * 0.7) % 5}s;animation-duration:${5 + (i % 4)}s;font-size:${9 + (i % 3) * 3}px">❄</i>`).join("");
+  return `<div class="navidad-banner" aria-label="Feliz Navidad y próspero Año Nuevo 2027">
+    <svg class="navidad-gorro" viewBox="0 0 64 52" aria-hidden="true">
+      <path d="M8 40 C14 18 30 4 50 8 C46 16 44 26 46 40 Z" fill="#dc2626"/>
+      <path d="M18 34 C22 20 34 10 48 10" stroke="#b91c1c" stroke-width="3" fill="none" opacity=".5"/>
+      <rect x="4" y="36" width="48" height="12" rx="6" fill="#fff" stroke="#e5e7eb" stroke-width="1.5"/>
+      <circle cx="52" cy="8" r="7" fill="#fff" stroke="#e5e7eb" stroke-width="1.5"/>
+    </svg>
+    <div class="navidad-nieve" aria-hidden="true">${copos}</div>
+    <div class="navidad-texto">
+      <b>🎄 ¡Feliz Navidad y próspero Año Nuevo 2027! ✨</b>
+      <span>De parte de todo el equipo <strong>PROFITCOD</strong> · ¡Bendiciones! 🙏</span>
+    </div>
+  </div>`;
+}
+
 async function accesoWhatbot() {
   if (currentUser?.role === "Administrador" || currentUser?.apoyoDeAdmin) return { ok: true, abierto: true };
   if (__wbAcceso && Date.now() - __wbAcceso.t < 60000) return __wbAcceso;
