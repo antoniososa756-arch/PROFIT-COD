@@ -12,7 +12,7 @@
 // que tengan pedidos de CEX, sin activar nada.
 //
 // Estados -> ProfitCOD:
-//   INFORMADO                          -> pendiente (pendiente de recoger)
+//   INFORMADO, GRABADO                 -> pendiente (aún no entregado a CEX)
 //   ADMITIDO, EN RUTA…, REDIRIGIDO,
 //   EN DESTINO, EN REPARTO, NUEVO
 //   REPARTO, ESTACIONADO (fallido)     -> en_transito (con el motivo en el texto)
@@ -79,6 +79,9 @@ async function consultarEnvioCEX(trk) {
   return { filas, fuente: "correos" };
 }
 
+// Etiqueta hecha pero el paquete aún no está en manos de CEX
+const SIN_RECOGER = /^(INFORMADO|GRABADO)/;
+
 function mapCEXStatus(filas) {
   const ult = filas?.[0];
   if (!ult) return null;
@@ -86,7 +89,7 @@ function mapCEXStatus(filas) {
   if (/DEVUELT|DEVOLUC/.test(c)) return "devuelto";
   if (/^ENTREGADO/.test(ult.codigo)) return "entregado";
   if (/ALMAC[EÉ]N|OFICINA|CITYPAQ|PUNTO DE|DISPONIBLE|RECOGER/.test(ult.codigo)) return "franquicia";
-  if (/^INFORMADO/.test(ult.codigo)) return "pendiente";
+  if (SIN_RECOGER.test(ult.codigo)) return "pendiente";
   return "en_transito";
 }
 
@@ -129,7 +132,7 @@ async function syncCEXForUser(db, userId, { limite = 120 } = {}) {
         const ult = filas[0];
         const texto = `${ult.texto}${ult.poblacion ? ` (${ult.poblacion})` : ""}`.slice(0, 500);
         // Fecha de salida (para los días en franquicia): primer movimiento real
-        const salida = [...filas].reverse().find(f => !/^INFORMADO/.test(f.codigo));
+        const salida = [...filas].reverse().find(f => !SIN_RECOGER.test(f.codigo));
         await db.run(
           `UPDATE orders SET mrw_estado_texto = $1, mrw_rejected = false, envio_desde = COALESCE(envio_desde, $3) WHERE id = $2`,
           [texto, p.id, salida ? fechaISO(salida.fecha) : null]

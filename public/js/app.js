@@ -5744,7 +5744,7 @@ if (id === "pedidos") {
 
           <span class="tab active" data-status="" onclick="filterByTab(this, '')">Todos</span>
           <span class="tab" data-status="pendiente" onclick="filterByTab(this, 'pendiente')">Pendiente</span>
-          <span class="tab" onclick="filterByTabPendienteMRW(this)">Pend. entregar MRW</span>
+          <span class="tab" onclick="filterByTabPendienteMRW(this)">Pend. entregar a agencia</span>
           <span class="tab" data-status="enviado" onclick="filterByTab(this, 'enviado')">Enviado</span>
           <span class="tab" data-status="en_preparacion,enviado,en_transito,franquicia" onclick="filterByTabMulti(this, ['en_preparacion','enviado','en_transito','franquicia'])">En tránsito</span>
           <span class="tab" data-status="entregado" onclick="filterByTab(this, 'entregado')">Entregado</span>
