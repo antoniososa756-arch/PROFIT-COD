@@ -2863,9 +2863,9 @@ const WB_SECCIONES = {
 // el admin y sus cuentas de apoyo siempre, sin pagar; los clientes solo con plan
 // de WhatBot (no hay días gratis) y sus cuentas de apoyo con el plan de su creador.
 let __wbAcceso = null;
-// Felicitación de Navidad y Año Nuevo junto al título (de momento solo la ve el administrador; hasta el 7 de enero de 2027)
+// Felicitación de Navidad y Año Nuevo junto al título, para todas las cuentas (hasta el 7 de enero de 2027)
 function htmlNavidad() {
-  if (currentUser?.role !== "Administrador" || Date.now() > new Date("2027-01-08T00:00:00+01:00").getTime()) return "";
+  if (Date.now() > new Date("2027-01-08T00:00:00+01:00").getTime()) return "";
   const copos = Array.from({ length: 14 }, (_, i) =>
     `<i style="left:${(i * 7.3 + 3) % 100}%;animation-delay:-${(i * 0.7) % 5}s;animation-duration:${5 + (i % 4)}s;font-size:${9 + (i % 3) * 3}px">❄</i>`).join("");
   return `<div class="navidad-banner" aria-label="Feliz Navidad y próspero Año Nuevo 2027">
