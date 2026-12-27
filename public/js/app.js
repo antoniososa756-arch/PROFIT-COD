@@ -18139,7 +18139,7 @@ async function cargarSeguimientoMRW(orderId, agencia = "MRW") {
       </tr>`).join("");
 
     box.innerHTML = `
-      ${data.stale ? `<div style="padding:9px 18px;font-size:12px;color:#d97706;background:rgba(245,158,11,.08);border-bottom:1px solid var(--border);">⚠️ ${agencia} ya no tiene este envío en su sistema — se muestra el último histórico guardado.</div>` : ""}
+      ${data.stale ? `<div style="padding:9px 18px;font-size:12px;color:#d97706;background:rgba(245,158,11,.08);border-bottom:1px solid var(--border);">⚠️ ${agencia} no ha devuelto el seguimiento en esta consulta (puede ser un fallo puntual de su servicio) — se muestra el último histórico guardado.${data.mrwError ? `<div style="margin-top:3px;color:var(--muted);">Respuesta de ${agencia}: ${escapeHtml(data.mrwError)}</div>` : ""}</div>` : ""}
       <div style="overflow-x:auto;">
         <table style="width:100%;border-collapse:collapse;">
           <thead>
