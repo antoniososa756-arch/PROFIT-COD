@@ -17820,6 +17820,16 @@ window._edElegirDireccion = async function(i) {
   document.getElementById("ed-dir2")?.focus();
 };
 
+// Pedido de "Pedidos del cliente": desde Gestión ecom se abre en una pestaña
+// nueva para no perder la lista por la que se va; desde Pedidos, en la misma.
+function _dpAbrirPedidoCliente(id) {
+  if (window.__orderNavOrigen === "gestion-ecom") {
+    window.open(`/pedido/${Number(id)}${__TAB_IMPERSONADA ? "?impersonated=1" : ""}`, "_blank");
+  } else {
+    abrirDetallePedido(id);
+  }
+}
+
 // Tarjeta "Pedidos del cliente" (mismo email o teléfono en tus tiendas):
 // resumen por estado, los 3 últimos pedidos a la vista (con su nota, si la
 // tienen, junto al número) y el resto con "Ver todos".
@@ -17841,7 +17851,7 @@ function _dpPedidosCliente(order) {
     const nota = p.note ? `<span class="nota-pedido" data-nota="${escapeAttr(p.note)}" onclick="event.stopPropagation()">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 21H6a2.5 2.5 0 0 1-2.5-2.5v-13A2.5 2.5 0 0 1 6 3h12a2.5 2.5 0 0 1 2.5 2.5V15Z"/><path d="M14.5 21v-4a2 2 0 0 1 2-2h4"/><line x1="8" y1="8.5" x2="16" y2="8.5"/><line x1="8" y1="12.5" x2="13" y2="12.5"/></svg>
       </span>` : "";
-    return `<div ${actual ? "" : `onclick="abrirDetallePedido(${Number(p.id)})"`}
+    return `<div ${actual ? "" : `onclick="_dpAbrirPedidoCliente(${Number(p.id)})"`}
       style="display:flex;align-items:center;gap:8px;padding:9px 18px;font-size:13px;border-bottom:1px solid var(--border);${actual ? "background:var(--hover);" : "cursor:pointer;"}"
       ${actual ? "" : `onmouseover="this.style.background='var(--hover)'" onmouseout="this.style.background=''"`}>
       <span style="font-weight:600;color:${actual ? "var(--text)" : "#2563eb"};white-space:nowrap;">${escapeHtml(p.order_number || "-")}${actual ? ` <span style="color:var(--muted);font-weight:500;">(este)</span>` : ""}</span>
