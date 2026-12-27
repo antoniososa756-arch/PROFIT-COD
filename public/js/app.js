@@ -17427,7 +17427,7 @@ function _dpIco(nombre) {
 // compatibilidad con las llamadas.
 function _dpCard(headerHtml, bodyHtml, accentKey) {
   return `<div style="background:var(--card);border:1px solid var(--border);border-radius:12px;margin-bottom:16px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.04);">
-    ${headerHtml ? `<div style="padding:13px 18px;border-bottom:1px solid var(--border);background:var(--card);font-weight:700;font-size:13.5px;color:var(--text);display:flex;align-items:center;gap:8px;">${headerHtml}</div>` : ""}
+    ${headerHtml ? `<div class="dp-cab" style="padding:13px 18px;border-bottom:1px solid var(--border);background:var(--card);font-weight:700;font-size:13.5px;color:var(--text);display:flex;align-items:center;gap:8px;">${headerHtml}</div>` : ""}
     ${bodyHtml}
   </div>`;
 }
@@ -17899,6 +17899,10 @@ function renderDetallePedido(order) {
   else pagado = order.financial_status === "paid" ? totalPrice : 0;
   const saldo = Math.max(0, totalPrice - pagado);
 
+  // Color de las cabeceras de las tarjetas según el pago: amarillo si está pendiente, verde si está pagado
+  body.classList.toggle("dp-pago-pendiente", !cobradoEnReembolsos && order.financial_status === "pending");
+  body.classList.toggle("dp-pago-ok", cobradoEnReembolsos || order.financial_status === "paid");
+
   const itemsHtml = lineItems.length
     ? lineItems.map(li => {
         const prodMatch = (window.__allProductos || []).find(p => p.id === li.product_id && p.shop_domain === order.shop_domain);
@@ -18046,7 +18050,6 @@ function renderDetallePedido(order) {
                 ${shipping.province ? `${escapeHtml(shipping.province)}<br>` : ""}
                 ${escapeHtml(shipping.country || "")}<br>
                 ${shipping.phone ? escapeHtml(shipping.phone) : ""}
-                <div style="margin-top:8px;">${_dpPill(fin.label, fin.bg, fin.color, fin.border, fin.icon)}</div>
                </div>`
             : `<div class="muted" style="padding:14px 18px;font-size:13px;">Sin dirección de envío.</div>`,
           "cliente"

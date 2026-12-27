@@ -2504,3 +2504,7 @@ body.dark.app-whatbot .sidebar, body.dark.app-whatbot .topbar, body.dark.app-wha
 .navidad-texto strong{letter-spacing:.5px}
 @media (max-width:1100px){.navidad-banner{display:none}}
 @media (prefers-reduced-motion:reduce){.navidad-nieve i{animation:none;top:auto}}
+
+/* Detalle del pedido: cabeceras de las tarjetas según el pago (ver renderDetallePedido) */
+#detalle-pedido-body.dp-pago-pendiente .dp-cab{background:rgba(245,158,11,.13) !important}
+#detalle-pedido-body.dp-pago-ok .dp-cab{background:rgba(34,197,94,.13) !important}
