@@ -18039,6 +18039,7 @@ function renderDetallePedido(order) {
           `<span style="flex:1;display:inline-flex;align-items:center;gap:8px;">${_dpIco("pin")}Dirección de envío</span><span onclick="abrirEditarDireccion()" title="Editar dirección" style="cursor:pointer;color:var(--muted);display:flex;align-items:center;"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></span>`,
           shipping.address1
             ? `<div style="padding:14px 18px;font-size:13px;color:var(--text);line-height:1.7;">
+                <div style="margin-bottom:6px;">${_dpPill(fin.label, fin.bg, fin.color, fin.border, fin.icon)}</div>
                 ${escapeHtml(nombreEnvio)}<br>
                 ${escapeHtml(shipping.address1)}<br>
                 ${shipping.address2 ? `${escapeHtml(shipping.address2)}<br>` : ""}
