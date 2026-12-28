@@ -4,6 +4,23 @@ const db = require("../db");
 const router = express.Router();
 const { carrierCond } = require("../utils/carrier");
 
+// Ids de las tiendas cuyos pedidos cuentan para el usuario: las suyas (todas,
+// o solo las activas) y las de otra fila con el mismo dominio que una suya no
+// borrada (tienda reconectada/duplicada). Se calculan ANTES de la consulta de
+// pedidos para filtrar con "o.shop_id = ANY(ids)", que usa el índice
+// (shop_id, created_at). Antes cada consulta hacía esa comprobación con una
+// subconsulta por cada fila de orders (tabla entera) y con el filtro de una
+// tienda el plan empeoraba y Métricas tardaba mucho.
+async function idsTiendas(userId, { soloActivas = false } = {}) {
+  const rows = await db.all(
+    `SELECT id FROM shops
+      WHERE (user_id = $1 ${soloActivas ? "AND status = 'active'" : ""})
+         OR shop_domain IN (SELECT shop_domain FROM shops WHERE user_id = $1 AND status <> 'deleted')`,
+    [userId]
+  );
+  return rows.map(r => Number(r.id));
+}
+
 // GET /api/metrics  (endpoint legacy - resumen global)
 router.get("/metrics", auth, async (req, res) => {
   const userId = req.user.id;
@@ -39,8 +56,8 @@ router.get("/stats", auth, async (req, res) => {
   if (!Array.isArray(shops) || shops.length === 0) shops = null;
 
   try {
-    const shopSubquery = `SELECT id FROM shops WHERE user_id = $1 AND status = 'active'`;
-    const params = [userId];
+    const ids = await idsTiendas(userId, { soloActivas: true });
+    const params = [ids];
     let i = 2;
 
     const dateCondFrom = from ? `AND (o.created_at::timestamptz AT TIME ZONE 'Europe/Madrid')::date >= $${i++}::date` : "";
@@ -75,13 +92,13 @@ router.get("/stats", auth, async (req, res) => {
         COALESCE(SUM(o.total_price), 0) AS ingresos_brutos
        FROM orders o
        LEFT JOIN shops s ON s.id = o.shop_id
-       WHERE (o.shop_id IN (${shopSubquery}) OR (SELECT shop_domain FROM shops WHERE id = o.shop_id) IN (SELECT shop_domain FROM shops WHERE user_id = $1 AND status <> 'deleted'))
+       WHERE o.shop_id = ANY($1::int[])
          ${dateCondFrom} ${dateCondTo} ${shopCond} ${paymentCond} ${carrierFilter}`,
       params
     );
 
     // Query descuento cancelados: cancelados cuyo cancelled_at cae en el rango
-    const cancelParams = [userId];
+    const cancelParams = [ids];
     let j = 2;
     const cancelDateFrom = from ? `AND (o.cancelled_at::timestamptz AT TIME ZONE 'Europe/Madrid')::date >= $${j++}::date` : "";
     if (from) cancelParams.push(from);
@@ -98,7 +115,7 @@ router.get("/stats", auth, async (req, res) => {
       `SELECT COALESCE(SUM(o.total_price), 0) AS descuento_cancelados
        FROM orders o
        LEFT JOIN shops s ON s.id = o.shop_id
-       WHERE (o.shop_id IN (${shopSubquery}) OR (SELECT shop_domain FROM shops WHERE id = o.shop_id) IN (SELECT shop_domain FROM shops WHERE user_id = $1 AND status <> 'deleted'))
+       WHERE o.shop_id = ANY($1::int[])
          AND o.fulfillment_status = 'cancelado'
          AND o.cancelled_at IS NOT NULL
          ${cancelDateFrom} ${cancelDateTo} ${cancelShopCond} ${paymentCond} ${carrierFilter}`,
@@ -138,7 +155,7 @@ router.get("/en-reparto", auth, async (req, res) => {
   if (!Array.isArray(shops) || shops.length === 0) shops = null;
 
   try {
-    const params = [userId];
+    const params = [await idsTiendas(userId)];
     let shopCond = "";
     if (shops) { shopCond = `AND COALESCE(o.shop_domain, s.shop_domain) = ANY($2::text[])`; params.push(shops); }
 
@@ -146,8 +163,7 @@ router.get("/en-reparto", auth, async (req, res) => {
       `SELECT COUNT(*)::int AS n
        FROM orders o
        LEFT JOIN shops s ON s.id = o.shop_id
-       WHERE (o.shop_id IN (SELECT id FROM shops WHERE user_id = $1)
-         OR (SELECT shop_domain FROM shops WHERE id = o.shop_id) IN (SELECT shop_domain FROM shops WHERE user_id = $1 AND status <> 'deleted'))
+       WHERE o.shop_id = ANY($1::int[])
          AND o.fulfillment_status NOT IN ('entregado','devuelto','destruido','cancelado')
          AND o.mrw_estado_texto ILIKE '%reparto%'
          ${shopCond} ${carrierCond(req.query.carrier)}`,
