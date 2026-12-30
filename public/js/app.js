@@ -12465,10 +12465,129 @@ function findCsvColumn(header, candidates) {
 
 // Importa un CSV exportado del Administrador de anuncios (Meta/TikTok):
 // detecta la columna de fecha y la de "Importe gastado" por su cabecera
+// ── Informe de tarjetas ("Transaction Reconciliation Report") — SOLO ADMIN ──
+// El mismo botón "Importar CSV Meta Ads" reconoce este informe del banco de
+// las tarjetas de publicidad y reparte el gasto de Meta por tienda:
+//   tarjeta COMFORT LOJA → tienda Comfort Loja
+//   tarjeta NORDI ADS 2  → tienda Nordi
+// El resto de tarjetas no se toca. Solo cuenta lo que realmente se cobró:
+// filas "Issuing Capture" en estado "Settled" (las retenciones que luego se
+// liberan, las verificaciones de 0,89 € y los cobros rechazados no tienen
+// captura). Y solo cargos de Facebook (FACEBK): Shopify o Alibaba pagados con
+// la misma tarjeta no son gasto de anuncios. El día es el del cobro de Meta
+// (la retención), pasado de la zona horaria del informe a hora de España;
+// varios cobros del mismo día se suman.
+const TARJETAS_ADS = [
+  { tarjeta: "COMFORT LOJA", tienda: "comfortloja" },
+  { tarjeta: "NORDI ADS 2",  tienda: "nordi" },
+];
+function esInformeTarjetas(text) {
+  return /^\uFEFF?Transaction Reconciliation Report/.test(text);
+}
+// "2026-10-01 06:12:16" en la zona horaria tz → fecha YYYY-MM-DD en Madrid
+function fechaMadridDesde(local, tz) {
+  const m = String(local || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):?(\d{2})?/);
+  if (!m) return null;
+  const comoUtc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+  // Desfase de tz en ese momento (dos pasadas por si cae junto al cambio de hora)
+  const desfase = t => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(new Date(t)).map(x => [x.type, x.value]));
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - t;
+  };
+  let t = comoUtc - desfase(comoUtc);
+  t = comoUtc - desfase(t);
+  return new Date(t).toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
+}
+// Devuelve { [tienda]: { [fecha]: euros } } y avisos
+function leerInformeTarjetas(text) {
+  const rows = parseCsv(text);
+  let tz = "America/Los_Angeles";
+  const iCab = rows.findIndex(r => r.includes("Time Zone"));
+  if (iCab >= 0 && rows[iCab + 1]?.[rows[iCab].indexOf("Time Zone")]) tz = rows[iCab + 1][rows[iCab].indexOf("Time Zone")].trim();
+  const iHdr = rows.findIndex(r => r[0] === "Type" && r.includes("Financial Transaction Type"));
+  if (iHdr < 0) throw new Error("No se encontró la tabla de transacciones");
+  const H = rows[iHdr], col = n => H.indexOf(n);
+  const C = { id: col("Transaction Id"), tipo: col("Financial Transaction Type"), req: col("Request Id"), creado: col("Created At"),
+              estado: col("Status"), moneda: col("Settlement Currency"), importe: col("Settlement Amount"), tarjeta: col("Payment Method"), comercio: col("Beneficiary Name"), motivo: col("Reason") };
+  if ([C.id, C.tipo, C.req, C.creado, C.estado, C.moneda, C.importe, C.tarjeta].some(i => i < 0) || (C.comercio < 0 && C.motivo < 0)) throw new Error("Faltan columnas en el informe");
+  const datos = rows.slice(iHdr + 1).filter(r => r.length >= H.length - 1);
+  // Retención de cada cobro: la liberación lleva el id de la retención y en
+  // Request Id el de la captura que la sustituye
+  const fechaRetencion = {};
+  datos.filter(r => r[C.tipo] === "Issuing Authorisation Hold").forEach(r => { fechaRetencion[r[C.id]] = r[C.creado]; });
+  const retencionDeCaptura = {};
+  datos.filter(r => r[C.tipo] === "Issuing Authorisation Release").forEach(r => { retencionDeCaptura[r[C.req]] = r[C.id]; });
+  const res = {}, avisos = [];
+  for (const r of datos) {
+    if (r[C.tipo] !== "Issuing Capture" || r[C.estado] !== "Settled") continue;
+    // El comercio (p. ej. "FACEBK *XXXX, fb.me/ads, IRL") viene en Beneficiary Name
+    if (!/FACEBK|FACEBOOK/i.test(`${r[C.comercio] || ""} ${r[C.motivo] || ""}`)) continue;
+    const nombreTarjeta = (r[C.tarjeta].match(/^Card:\s*([^,]+)/) || [])[1]?.trim().toUpperCase();
+    const t = TARJETAS_ADS.find(x => x.tarjeta === nombreTarjeta);
+    if (!t) continue;
+    if (r[C.moneda] !== "EUR") { avisos.push(`Cobro en ${r[C.moneda]} de ${t.tarjeta} ignorado (${r[C.creado]})`); continue; }
+    const euros = -parseFloat(r[C.importe]);
+    if (!(euros > 0)) continue;
+    const fecha = fechaMadridDesde(fechaRetencion[retencionDeCaptura[r[C.id]]] || r[C.creado], tz);
+    if (!fecha) continue;
+    res[t.tienda] = res[t.tienda] || {};
+    res[t.tienda][fecha] = Math.round(((res[t.tienda][fecha] || 0) + euros) * 100) / 100;
+  }
+  return { res, avisos };
+}
+async function importarInformeTarjetas(text) {
+  if (currentUser?.role !== "Administrador") { alert("Este informe de tarjetas solo se puede importar desde la cuenta administrador."); return; }
+  let leido;
+  try { leido = leerInformeTarjetas(text); } catch (e) { alert("No se pudo leer el informe de tarjetas: " + e.message); return; }
+  const norm = v => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  let stores = [];
+  try { stores = await fetch(`${API_BASE}/api/shopify/stores?all=true`, { headers: { Authorization: "Bearer " + getActiveToken() } }).then(r => r.json()); } catch {}
+  if (!Array.isArray(stores)) stores = [];
+  const lineas = [], envios = [];
+  for (const t of TARJETAS_ADS) {
+    const dias = leido.res[t.tienda] || {};
+    const fechas = Object.keys(dias).sort();
+    if (!fechas.length) { lineas.push(`• ${t.tarjeta}: sin cobros de Meta en el informe`); continue; }
+    const cands = stores.filter(st => norm(st.shop_name) === t.tienda || norm(st.shop_name).startsWith(t.tienda));
+    const doms = [...new Set(cands.map(c => c.domain))];
+    if (doms.length !== 1) { alert(`No se encontró una única tienda "${t.tienda}" (encontradas: ${doms.length}). No se ha importado nada.`); return; }
+    const st = cands.find(c => c.status === "active") || cands[0];
+    const total = fechas.reduce((a, f) => a + dias[f], 0);
+    lineas.push(`• ${t.tarjeta} → ${shopLabel(st)}: ${fechas.length} días, ${total.toFixed(2)} € (del ${fechas[0]} al ${fechas[fechas.length - 1]})`);
+    fechas.forEach(f => envios.push({ shop: st.domain, date: f, spend: dias[f] }));
+  }
+  if (!envios.length) { alert("El informe no tiene cobros de Meta de las tarjetas COMFORT LOJA ni NORDI ADS 2."); return; }
+  const ok = confirm(`Informe de tarjetas detectado. Solo cobros de Meta realmente procesados:\n\n${lineas.join("\n")}${leido.avisos.length ? "\n\n⚠️ " + leido.avisos.join("\n⚠️ ") : ""}\n\nEl Gasto Meta de esos días se SUSTITUYE por estos importes. El resto de tiendas no se toca.\n\n¿Continuar?`);
+  if (!ok) return;
+  window.__showLoadingBar?.("Importando informe de tarjetas...");
+  const token = getActiveToken();
+  try {
+    const r = await Promise.all(envios.map(e => fetch(`${API_BASE}/api/ads`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ shop: e.shop, date: e.date, type: "meta", spend: e.spend })
+    })));
+    const fallos = r.filter(x => !x.ok).length;
+    invalidateCache("/api/ads");
+    await loadAdsTable();
+    if (fallos) alert(`${fallos} de ${envios.length} días no se pudieron guardar. Vuelve a importar el archivo.`);
+    else showToast?.("Informe importado", `${envios.length} días actualizados`, "#22c55e");
+  } catch (e) {
+    alert("Error al importar: " + (e.message || "desconocido"));
+  } finally {
+    window.__hideLoadingBar?.();
+  }
+}
+
 window.handleAdsCsvImport = async function(event, type) {
   const file = event.target.files[0];
   event.target.value = "";
   if (!file) return;
+  if (type !== "tiktok") {
+    let texto = "";
+    try { texto = await file.text(); } catch {}
+    if (esInformeTarjetas(texto)) { await importarInformeTarjetas(texto); return; }
+  }
 
   const shopSel   = document.getElementById("ads-shop-sel");
   const shop      = shopSel?.value;
