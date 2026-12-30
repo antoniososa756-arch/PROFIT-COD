@@ -12478,7 +12478,9 @@ function findCsvColumn(header, candidates) {
 // (la retención), pasado de la zona horaria del informe a hora de España;
 // varios cobros del mismo día se suman.
 const TARJETAS_ADS = [
-  { tarjeta: "COMFORT LOJA", tienda: "comfortloja" },
+  // tienda: cómo empieza el nombre (o el dominio) de la tienda, sin espacios
+  // ni mayúsculas -- la tienda se llama "COMFORTLOJ", sin la A final
+  { tarjeta: "COMFORT LOJA", tienda: "comfort" },
   { tarjeta: "NORDI ADS 2",  tienda: "nordi" },
 ];
 function esInformeTarjetas(text) {
@@ -12549,9 +12551,9 @@ async function importarInformeTarjetas(text) {
     const dias = leido.res[t.tienda] || {};
     const fechas = Object.keys(dias).sort();
     if (!fechas.length) { lineas.push(`• ${t.tarjeta}: sin cobros de Meta en el informe`); continue; }
-    const cands = stores.filter(st => norm(st.shop_name) === t.tienda || norm(st.shop_name).startsWith(t.tienda));
+    const cands = stores.filter(st => st.status !== "deleted" && (norm(st.shop_name).startsWith(t.tienda) || norm(st.domain).startsWith(t.tienda)));
     const doms = [...new Set(cands.map(c => c.domain))];
-    if (doms.length !== 1) { alert(`No se encontró una única tienda "${t.tienda}" (encontradas: ${doms.length}). No se ha importado nada.`); return; }
+    if (doms.length !== 1) { alert(`No se encontró una única tienda para la tarjeta ${t.tarjeta} (su nombre debe empezar por \"${t.tienda}\"; encontradas: ${doms.length}${doms.length ? " — " + doms.join(", ") : ""}). No se ha importado nada.`); return; }
     const st = cands.find(c => c.status === "active") || cands[0];
     const total = fechas.reduce((a, f) => a + dias[f], 0);
     lineas.push(`• ${t.tarjeta} → ${shopLabel(st)}: ${fechas.length} días, ${total.toFixed(2)} € (del ${fechas[0]} al ${fechas[fechas.length - 1]})`);
