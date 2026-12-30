@@ -74,7 +74,12 @@ function buildOrdersWhere(req, userId) {
     conditions.push(`EXISTS (SELECT 1 FROM unnest(o.tags_list) t WHERE lower(t) = lower($${i++}))`);
     params.push(String(req.query.tag).trim());
   }
-  if (hasTracking) { conditions.push(`o.tracking_number IS NOT NULL AND o.tracking_number != ''`); }
+  // Pestaña "Pend. entregar a agencia": con seguimiento, o con la etiqueta
+  // "correcto" (el almacén ya lo dio por bueno aunque aún no haya tracking)
+  if (hasTracking) {
+    conditions.push(`((o.tracking_number IS NOT NULL AND o.tracking_number != '')
+      OR EXISTS (SELECT 1 FROM unnest(o.tags_list) t WHERE lower(t) = 'correcto'))`);
+  }
   // Agencia (ctt|mrw): misma regla que Métricas, ver server/utils/carrier.js
   const carrierSql = carrierCond(req.query.carrier);
   if (carrierSql) conditions.push(carrierSql.replace(/^AND /, ""));
